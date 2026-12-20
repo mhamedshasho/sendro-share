@@ -188,7 +188,7 @@ class ReceiverForegroundService : Service() {
         val reject = PendingIntent.getService(this, REQUEST_REJECT_CODE,
             Intent(this, ReceiverForegroundService::class.java).setAction(ACTION_REJECT),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val request = NotificationCompat.Builder(this, CHANNEL_ID)
+        val request = NotificationCompat.Builder(this, REQUEST_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle("طلب استقبال ملف")
             .setContentText("$name · " + formatSize(size))
@@ -218,9 +218,16 @@ class ReceiverForegroundService : Service() {
 
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
-            getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "استقبال SENDRO", NotificationManager.IMPORTANCE_LOW)
-                    .apply { description = "حالة استقبال الملفات وطلبات الموافقة" })
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "حالة استقبال SENDRO", NotificationManager.IMPORTANCE_LOW)
+                    .apply { description = "حالة خدمة استقبال الملفات" })
+            manager.createNotificationChannel(
+                NotificationChannel(REQUEST_CHANNEL_ID, "طلبات استقبال الملفات", NotificationManager.IMPORTANCE_HIGH)
+                    .apply {
+                        description = "تحتاج إلى قبول أو رفض كل ملف وارد"
+                        lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+                    })
         }
     }
 
@@ -284,6 +291,7 @@ class ReceiverForegroundService : Service() {
         const val ACTION_STATUS_UPDATE = "com.sendro.share.RECEIVER_STATUS_UPDATE"
         const val EXTRA_STATUS = "status"
         private const val CHANNEL_ID = "sendro_receiver_service"
+        private const val REQUEST_CHANNEL_ID = "sendro_incoming_requests"
         private const val NOTIFICATION_ID = 4201
         private const val REQUEST_NOTIFICATION_ID = 4202
         private const val STOP_CODE = 4203
