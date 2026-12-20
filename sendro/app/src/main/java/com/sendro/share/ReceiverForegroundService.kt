@@ -104,8 +104,8 @@ class ReceiverForegroundService : Service() {
                         activeWifiClient = null
                     }
                 }
-            } catch (_: Exception) {
-                // Closing the server is the normal stop path.
+            } catch (e: Exception) {
+                publishStatus("تعذر تشغيل استقبال Wi-Fi: " + (e.localizedMessage ?: "خطأ"))
             } finally {
                 wifiServer = null
                 wifiRunning.set(false)
@@ -166,8 +166,8 @@ class ReceiverForegroundService : Service() {
                         activeBluetoothClient = null
                     }
                 }
-            } catch (_: Exception) {
-                // Listener stopped or unavailable.
+            } catch (e: Exception) {
+                publishStatus("تعذر تشغيل استقبال Bluetooth: " + (e.localizedMessage ?: "خطأ"))
             } finally {
                 bluetoothServer = null
                 bluetoothRunning.set(false)
@@ -254,6 +254,11 @@ class ReceiverForegroundService : Service() {
         size >= 1_048_576L -> "%.1f MB".format(size / 1_048_576.0)
         size >= 1024L -> "%.1f KB".format(size / 1024.0)
         else -> "$size B"
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        // Android 15 enforces a time budget for dataSync foreground services.
+        stopReceiver()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
