@@ -76,6 +76,31 @@ class IncomingTransferHandlerTest {
         assertArrayEquals(byteArrayOf(0), response.toByteArray())
     }
 
+    @Test fun sendsFailureAcknowledgementWhenPayloadEndsEarly() {
+        val headerOnly = ByteArrayOutputStream().also { buffer ->
+            DataOutputStream(buffer).apply {
+                val name = "report.txt".toByteArray(Charsets.UTF_8)
+                writeInt(name.size)
+                write(name)
+                writeLong(4L)
+                write(byteArrayOf(1, 2))
+            }
+        }.toByteArray()
+        val handler = IncomingTransferHandler(
+            hasEnoughStorage = { true },
+            awaitApproval = { _, _ -> true },
+            saveIncoming = { _, _, stream ->
+                ByteArray(4).also(stream::readFully)
+                "report.txt"
+            },
+            recordTransfer = { _, _, _ -> error("Incomplete transfer must not be recorded") }
+        )
+        val response = ByteArrayOutputStream()
+        assertThrows(java.io.EOFException::class.java) {
+            handler.receive(DataInputStream(ByteArrayInputStream(headerOnly)), DataOutputStream(response))
+        }
+        assertArrayEquals(byteArrayOf(1, 0), response.toByteArray())
+    }
     @Test fun sendsFailureAcknowledgementWhenSavingFails() {
         val handler = IncomingTransferHandler(
             hasEnoughStorage = { true },
