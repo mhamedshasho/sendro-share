@@ -41,18 +41,17 @@ Every published APK is currently a testing build signed with the debug key. It i
 
 1. Install Android Studio with Android SDK Platform 35.
 2. Open the `sendro/` directory in Android Studio.
-3. Use JDK 17 and Gradle 8.9 (the Gradle wrapper is included).
+3. Use JDK 17 and Gradle 8.9. The repository currently does not include the Gradle wrapper scripts, so use a local Gradle 8.9 installation.
 4. Build the debug APK:
 
    ```bash
-   cd sendro
-   ./gradlew assembleDebug
+   gradle -p sendro assembleDebug
    ```
 
 5. Run unit tests:
 
    ```bash
-   ./gradlew testDebugUnitTest
+   gradle -p sendro testDebugUnitTest
    ```
 
 The debug APK is generated at:
@@ -60,6 +59,12 @@ The debug APK is generated at:
 ```
 sendro/app/build/outputs/apk/debug/app-debug.apk
 ```
+
+GitHub Actions runs the same build, lint, and unit-test tasks on pushes and pull requests. Successful runs upload the debug APK as a workflow artifact; CI success does not prove real-device networking or production security.
+
+## Physical-device testing
+
+Follow [REAL_DEVICE_TEST_PLAN.md](REAL_DEVICE_TEST_PLAN.md) before treating a build as a release candidate. It covers discovery, QR/manual pairing, Wi-Fi and Bluetooth transfers, storage, notifications, lifecycle, cancellation, and security gates.
 
 ## Transfer protocol notes
 
@@ -74,6 +79,7 @@ sendro/app/build/outputs/apk/debug/app-debug.apk
 
 - **Transfers are not end-to-end encrypted.**
 - **Peers are not cryptographically authenticated.** Approval is a user consent step, not proof of sender identity.
+- A short-lived, one-time pairing-token vault exists in the codebase with unit tests, but it is not yet integrated into the live Wi-Fi/Bluetooth transfer handshake. Do not treat QR scanning as authenticated pairing.
 - SHA-256 currently detects accidental corruption; by itself it does not prevent a malicious peer from replacing both the content and its digest.
 - Do not use SENDRO to transfer sensitive or confidential material until authenticated encryption and secure peer verification are implemented and reviewed.
 - A transfer can stop if Android kills the service, the foreground-service time budget expires, the network changes, or Bluetooth disconnects.
@@ -83,8 +89,9 @@ sendro/app/build/outputs/apk/debug/app-debug.apk
 
 ## Planned work
 
+- Integrate one-time pairing tokens into the live connection handshake and authenticate the peer.
+- Add reviewed transport encryption with downgrade/replay protections.
 - Harden foreground-service lifecycle handling and validate notification approval behavior across Android versions and manufacturers.
-- Add authenticated peer pairing and reviewed transport encryption.
 - Improve recovery and cleanup of temporary files.
 - Add resumable transfers and broader automated protocol tests.
 - Build the Windows desktop client after Android is stable.
