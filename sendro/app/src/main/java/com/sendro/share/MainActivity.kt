@@ -53,6 +53,7 @@ import java.io.FileInputStream
 import java.io.IOException
 import java.net.ServerSocket
 import java.net.Socket
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -221,17 +222,24 @@ class MainActivity : ComponentActivity() {
         val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
             ?: throw IOException("Could not create destination file")
         try {
+            val expectedDigest = ByteArray(32)
+            input.readFully(expectedDigest)
+            val digest = MessageDigest.getInstance("SHA-256")
             resolver.openOutputStream(uri)?.use { out ->
                 val buffer = ByteArray(64 * 1024)
                 var remaining = size
                 while (remaining > 0) {
                     val count = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
                     if (count < 0) throw IOException("Transfer ended unexpectedly")
+                    digest.update(buffer, 0, count)
                     out.write(buffer, 0, count)
                     remaining -= count
                 }
                 out.flush()
             } ?: throw IOException("Could not open destination")
+            if (!MessageDigest.isEqual(expectedDigest, digest.digest())) {
+                throw IOException("File integrity check failed (SHA-256 mismatch)")
+            }
         } catch (e: Exception) {
             resolver.delete(uri, null, null)
             throw e
@@ -386,6 +394,16 @@ class MainActivity : ComponentActivity() {
         val name = file.name.toByteArray(Charsets.UTF_8)
         val total = file.length()
         out.writeInt(name.size); out.write(name); out.writeLong(total)
+        val digest = MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        out.write(digest.digest())
         var sent = 0L
         val startedAt = System.nanoTime()
         FileInputStream(file).use { input ->
