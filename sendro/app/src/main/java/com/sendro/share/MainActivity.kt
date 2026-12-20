@@ -345,12 +345,22 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
 
-    private fun writeFile(file: File, out: DataOutputStream) {
+    private fun writeFile(file: File, out: DataOutputStream, onProgress: (Long, Long, Long) -> Unit = { _, _, _ -> }) {
         val name = file.name.toByteArray(Charsets.UTF_8)
-        out.writeInt(name.size); out.write(name); out.writeLong(file.length())
+        val total = file.length()
+        out.writeInt(name.size); out.write(name); out.writeLong(total)
+        var sent = 0L
+        val startedAt = System.nanoTime()
         FileInputStream(file).use { input ->
             val buffer = ByteArray(64 * 1024)
-            while (true) { val n = input.read(buffer); if (n < 0) break; out.write(buffer, 0, n) }
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                out.write(buffer, 0, n)
+                sent += n
+                val elapsed = ((System.nanoTime() - startedAt) / 1_000_000_000.0).coerceAtLeast(0.001)
+                onProgress(sent, total, (sent / elapsed).toLong())
+            }
         }
         out.flush()
     }
@@ -358,6 +368,8 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun SendroScreen() {
         var status by remember { mutableStateOf("Ready to share") }
+        var transferProgress by remember { mutableFloatStateOf(0f) }
+        var transferSpeedText by remember { mutableStateOf("") }
         var ip by remember { mutableStateOf("") }
         var selectedFiles by remember { mutableStateOf<List<File>>(emptyList()) }
         var paired by remember { mutableStateOf<List<BluetoothDevice>>(emptyList()) }
@@ -463,15 +475,24 @@ class MainActivity : ComponentActivity() {
                             val files = selectedFiles
                             if (files.isEmpty() || ip.isBlank()) status = "Choose files and enter the receiver IP"
                             else scope.launch {
+                                transferProgress = 0f
+                                transferSpeedText = ""
                                 files.forEachIndexed { index, file ->
                                     status = "Sending ${index + 1}/${files.size}: ${file.name}"
                                     withContext(Dispatchers.IO) {
                                         Socket().use { socket ->
                                             socket.connect(java.net.InetSocketAddress(ip.trim(), WIFI_PORT), 8000)
-                                            writeFile(file, DataOutputStream(BufferedOutputStream(socket.getOutputStream())))
+                                            writeFile(file, DataOutputStream(BufferedOutputStream(socket.getOutputStream()))) { sent, total, speed ->
+                                                runOnUiThread {
+                                                    transferProgress = (index.toFloat() + if (total > 0) sent.toFloat() / total else 1f) / files.size
+                                                    transferSpeedText = android.text.format.Formatter.formatFileSize(this@MainActivity, speed) + "/s"
+                                                }
+                                            }
                                         }
                                     }
                                 }
+                                transferProgress = 1f
+                                transferSpeedText = ""
                                 status = "Sent successfully: ${files.size} file(s)"
                                 notifyForStatus(status)
                             }
@@ -493,14 +514,23 @@ class MainActivity : ComponentActivity() {
                                         val files = selectedFiles
                                         if (files.isEmpty()) status = "اختر ملفات أولاً"
                                         else scope.launch {
+                                            transferProgress = 0f
+                                            transferSpeedText = ""
                                             files.forEach { file ->
                                                 withContext(Dispatchers.IO) {
                                                     device.createRfcommSocketToServiceRecord(SPP_UUID).use { socket ->
                                                         socket.connect()
-                                                        writeFile(file, DataOutputStream(BufferedOutputStream(socket.outputStream)))
+                                                        writeFile(file, DataOutputStream(BufferedOutputStream(socket.outputStream))) { sent, total, speed ->
+                                                            runOnUiThread {
+                                                                transferProgress = (files.indexOf(file).toFloat() + if (total > 0) sent.toFloat() / total else 1f) / files.size
+                                                                transferSpeedText = android.text.format.Formatter.formatFileSize(this@MainActivity, speed) + "/s"
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }
+                                            transferProgress = 1f
+                                            transferSpeedText = ""
                                             status = "Sent over Bluetooth: ${files.size} file(s)"
                                             notifyForStatus(status)
                                         }
@@ -528,6 +558,9 @@ class MainActivity : ComponentActivity() {
                         }, modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(14.dp)) { Text("تشغيل استقبال Bluetooth") }
                     }
                     Column(Modifier.fillMaxWidth().weight(1f, fill = false).background(Color.White, RoundedCornerShape(16.dp)).padding(14.dp)) {
+                        Text("تقدم النقل", color = Green, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                        LinearProgressIndicator(progress = { transferProgress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                        if (transferSpeedText.isNotBlank()) Text("السرعة: $transferSpeedText", color = Ink, fontSize = 12.sp)
                         Text("الحالة", color = Green, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                         Spacer(Modifier.height(5.dp)); Text(status, color = Ink, fontSize = 13.sp)
                     }
