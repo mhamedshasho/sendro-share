@@ -20,6 +20,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.StatFs
 import android.os.Environment
+import android.graphics.Bitmap
+import android.net.Uri
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.nsd.NsdManager
@@ -29,6 +31,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -43,6 +46,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -63,6 +68,9 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.security.MessageDigest
 import java.util.UUID
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.MultiFormatWriter
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -706,6 +714,23 @@ class MainActivity : ComponentActivity() {
                         }, modifier = Modifier.fillMaxWidth()) { Text("مشاركة تطبيق مثبت (APK)") }
 
                         OutlinedButton(onClick = { folderPicker.launch(null) }, modifier = Modifier.fillMaxWidth()) { Text("إضافة مجلد كامل") }
+                        OutlinedButton(onClick = {
+                            GmsBarcodeScanning.getClient(this@MainActivity).startScan()
+                                .addOnSuccessListener { barcode ->
+                                    val scanned = barcode.rawValue.orEmpty()
+                                    val uri = if (scanned.isNotBlank()) try { Uri.parse(scanned) } catch (_: Exception) { null } else null
+                                    if (uri?.scheme == "sendro" && uri.host == "connect") {
+                                        val host = uri.getQueryParameter("host").orEmpty()
+                                        val port = uri.getQueryParameter("port")
+                                        if (host.isNotBlank() && port == WIFI_PORT.toString()) {
+                                            ip = host
+                                            showManualAddress = true
+                                            status = "تمت قراءة عنوان SENDRO. اختر الجهاز أو ابدأ الإرسال."
+                                        } else status = "رمز SENDRO غير صالح"
+                                    } else status = "هذا الرمز ليس رمز اتصال SENDRO"
+                                }
+                                .addOnFailureListener { status = "تعذّر مسح الرمز. استخدم البحث التلقائي عن الأجهزة." }
+                        }, modifier = Modifier.fillMaxWidth()) { Text("مسح QR للاتصال بجهاز") }
                         TextButton(onClick = { showManualAddress = !showManualAddress }, modifier = Modifier.fillMaxWidth()) {
                             Text(if (showManualAddress) "إخفاء إدخال العنوان اليدوي" else "لم يظهر الجهاز؟ إدخال العنوان يدوياً", color = Green)
                         }
@@ -892,6 +917,10 @@ class MainActivity : ComponentActivity() {
                         Text("شغّل الاستقبال على هذا الهاتف، ثم استخدم العنوان أدناه على الجهاز المرسل.", color = Color.Gray, fontSize = 12.sp)
                         Text("استقبال عبر Wi-Fi", fontWeight = FontWeight.Bold, color = Ink)
                         Text("${localIp()}:$WIFI_PORT", color = Forest, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        receiveQr?.let { qr ->
+                            Image(bitmap = qr.asImageBitmap(), contentDescription = "رمز اتصال SENDRO", modifier = Modifier.fillMaxWidth().height(220.dp), contentScale = ContentScale.Fit)
+                        }
+                        Text("امسح الرمز من جهاز الإرسال لإدخال عنوان هذا الهاتف تلقائياً.", color = Color.Gray, fontSize = 12.sp)
                         OutlinedButton(onClick = {
                             val address = "${localIp()}:$WIFI_PORT"
                             (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("SENDRO address", address))
@@ -1083,6 +1112,18 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun CardBlock(content: @Composable ColumnScope.() -> Unit) {
         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(20.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+    }
+
+    private fun createPairingQr(): Bitmap? {
+        return try {
+            val payload = "sendro://connect?host=${localIp()}&port=$WIFI_PORT"
+            val matrix = MultiFormatWriter().encode(payload, BarcodeFormat.QR_CODE, 480, 480)
+            Bitmap.createBitmap(480, 480, Bitmap.Config.RGB_565).also { bitmap ->
+                for (x in 0 until 480) for (y in 0 until 480) {
+                    bitmap.setPixel(x, y, if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+                }
+            }
+        } catch (_: Exception) { null }
     }
 
     private fun refreshVpnStatus() {
