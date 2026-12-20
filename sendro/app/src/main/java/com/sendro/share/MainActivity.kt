@@ -1011,6 +1011,9 @@ class MainActivity : ComponentActivity() {
             )
             receiverStatusRegistered = true
         }
+        // Refresh the UI from the service after registering for status updates.
+        startService(Intent(this, ReceiverForegroundService::class.java)
+            .setAction(ReceiverForegroundService.ACTION_QUERY_STATUS))
     }
 
     override fun onStop() {
