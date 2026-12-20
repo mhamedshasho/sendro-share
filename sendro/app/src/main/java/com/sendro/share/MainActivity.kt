@@ -717,17 +717,12 @@ class MainActivity : ComponentActivity() {
                         OutlinedButton(onClick = {
                             GmsBarcodeScanning.getClient(this@MainActivity).startScan()
                                 .addOnSuccessListener { barcode ->
-                                    val scanned = barcode.rawValue.orEmpty()
-                                    val uri = if (scanned.isNotBlank()) try { Uri.parse(scanned) } catch (_: Exception) { null } else null
-                                    if (uri?.scheme == "sendro" && uri.host == "connect") {
-                                        val host = uri.getQueryParameter("host").orEmpty()
-                                        val port = uri.getQueryParameter("port")
-                                        if (host.isNotBlank() && port == WIFI_PORT.toString()) {
-                                            ip = host
-                                            showManualAddress = true
-                                            status = "تمت قراءة عنوان SENDRO. اختر الجهاز أو ابدأ الإرسال."
-                                        } else status = "رمز SENDRO غير صالح"
-                                    } else status = "هذا الرمز ليس رمز اتصال SENDRO"
+                                    val host = SendroQrAddress.parse(barcode.rawValue.orEmpty())
+                                    if (host != null) {
+                                        ip = host
+                                        showManualAddress = true
+                                        status = "تمت قراءة عنوان SENDRO المحلي. اختر الجهاز أو ابدأ الإرسال."
+                                    } else status = "رمز SENDRO غير صالح أو لا يشير إلى عنوان شبكة محلية"
                                 }
                                 .addOnFailureListener { status = "تعذّر مسح الرمز. استخدم البحث التلقائي عن الأجهزة." }
                         }, modifier = Modifier.fillMaxWidth()) { Text("مسح QR للاتصال بجهاز") }
