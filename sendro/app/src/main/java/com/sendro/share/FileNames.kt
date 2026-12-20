@@ -10,6 +10,6 @@ internal fun sanitizeIncomingName(name: String): String {
 internal const val STORAGE_SAFETY_RESERVE_BYTES = 32L * 1024L * 1024L
 
 internal fun canFitIncomingFile(fileSizeBytes: Long, availableBytes: Long): Boolean {
-    if (fileSizeBytes < 0 || availableBytes < 0) return false
-    return fileSizeBytes <= (availableBytes - STORAGE_SAFETY_RESERVE_BYTES).coerceAtLeast(0L)
+    if (fileSizeBytes < 0 || availableBytes < STORAGE_SAFETY_RESERVE_BYTES) return false
+    return fileSizeBytes <= availableBytes - STORAGE_SAFETY_RESERVE_BYTES
 }
