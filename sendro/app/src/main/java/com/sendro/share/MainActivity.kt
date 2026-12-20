@@ -80,13 +80,6 @@ private data class IncomingTransferRequest(
     val respond: (Boolean) -> Unit
 )
 
-private data class TransferHistoryEntry(
-    val direction: String,
-    val name: String,
-    val sizeBytes: Long,
-    val timestamp: Long
-)
-
 class MainActivity : ComponentActivity() {
     @Volatile private var activeWifiSocket: Socket? = null
     @Volatile private var activeBluetoothSocket: BluetoothSocket? = null
@@ -126,46 +119,20 @@ class MainActivity : ComponentActivity() {
         setContent { SendroScreen() }
     }
 
-    private fun loadTransferHistory(): List<TransferHistoryEntry> {
-        return try {
-            val stored = getSharedPreferences("sendro_local_history", MODE_PRIVATE)
-                .getString("entries", "[]") ?: "[]"
-            val json = org.json.JSONArray(stored)
-            (0 until minOf(json.length(), 30)).mapNotNull { index ->
-                val item = json.optJSONObject(index) ?: return@mapNotNull null
-                TransferHistoryEntry(
-                    direction = item.optString("direction"),
-                    name = item.optString("name"),
-                    sizeBytes = item.optLong("sizeBytes", 0L),
-                    timestamp = item.optLong("timestamp", 0L)
-                )
-            }
-        } catch (_: Exception) { emptyList() }
-    }
+    private val transferHistoryRepository by lazy { TransferHistoryRepository(applicationContext) }
+
+    private fun loadTransferHistory(): List<TransferHistoryEntry> =
+        transferHistoryRepository.load()
 
     private fun recordTransfer(direction: String, name: String, sizeBytes: Long) {
         runOnUiThread {
-            val updated = (listOf(TransferHistoryEntry(direction, name, sizeBytes, System.currentTimeMillis())) +
-                transferHistory).take(30)
-            transferHistory = updated
-            val json = org.json.JSONArray()
-            updated.forEach { entry ->
-                json.put(org.json.JSONObject().apply {
-                    put("direction", entry.direction)
-                    put("name", entry.name)
-                    put("sizeBytes", entry.sizeBytes)
-                    put("timestamp", entry.timestamp)
-                })
-            }
-            getSharedPreferences("sendro_local_history", MODE_PRIVATE)
-                .edit().putString("entries", json.toString()).apply()
+            transferHistory = transferHistoryRepository.record(direction, name, sizeBytes)
         }
     }
 
     private fun clearTransferHistory() {
+        transferHistoryRepository.clear()
         transferHistory = emptyList()
-        getSharedPreferences("sendro_local_history", MODE_PRIVATE)
-            .edit().remove("entries").apply()
         showClearHistoryDialog = false
     }
 
