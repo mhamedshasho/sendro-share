@@ -318,13 +318,9 @@ class MainActivity : ComponentActivity() {
         socket.use {
             it.soTimeout = 30_000
             val input = DataInputStream(BufferedInputStream(it.getInputStream()))
-            val nameLength = input.readInt()
-            if (nameLength !in 1..512) throw IOException("Invalid file name")
-            val nameBytes = ByteArray(nameLength); input.readFully(nameBytes)
-            val name = try { decodeTransferFileName(nameBytes) }
-            catch (e: Exception) { throw IOException("Invalid UTF-8 file name", e) }
-            val size = input.readLong()
-            if (size < 0) throw IOException("Invalid file size")
+            val header = readIncomingTransferHeader(input)
+            val name = header.name
+            val size = header.size
             val response = DataOutputStream(it.getOutputStream())
             if (!hasEnoughStorage(size)) {
                 response.apply { writeByte(2); flush() }
@@ -443,13 +439,9 @@ class MainActivity : ComponentActivity() {
                     val client = server.accept()
                     try {
                         val input = DataInputStream(BufferedInputStream(client.inputStream))
-                        val nameLength = input.readInt()
-                        if (nameLength !in 1..512) throw IOException("Invalid file name")
-                        val bytes = ByteArray(nameLength); input.readFully(bytes)
-                        val name = try { decodeTransferFileName(bytes) }
-                        catch (e: Exception) { throw IOException("Invalid UTF-8 file name", e) }
-                        val size = input.readLong()
-                        if (size < 0) throw IOException("Invalid file size")
+                        val header = readIncomingTransferHeader(input)
+                        val name = header.name
+                        val size = header.size
                         val response = DataOutputStream(client.outputStream)
                         if (!hasEnoughStorage(size)) {
                             response.apply { writeByte(2); flush() }
