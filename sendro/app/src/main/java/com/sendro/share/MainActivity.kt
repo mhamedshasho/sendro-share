@@ -730,7 +730,7 @@ class MainActivity : ComponentActivity() {
                                 transferSpeedText = ""
                                 try {
                                     files.forEachIndexed { index, file ->
-                                        status = "Sending ${index + 1}/${files.size}: ${file.name}"
+                                        status = "جارٍ إرسال الملف ${index + 1} من ${files.size}: ${file.name}"
                                         withContext(Dispatchers.IO) {
                                             val socket = Socket()
                                             activeWifiSocket = socket
@@ -750,10 +750,10 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                     transferProgress = 1f
-                                    status = "Sent successfully: ${files.size} file(s)"
+                                    status = "تم إرسال ${files.size} ملف بنجاح"
                                     notifyForStatus(status)
                                 } catch (e: Exception) {
-                                    status = "Transfer cancelled or failed: ${e.localizedMessage ?: "connection closed"}"
+                                    status = "تعذّر الإرسال أو تم إلغاؤه: ${e.localizedMessage ?: "انقطع الاتصال"}"
                                 } finally {
                                     isTransferring = false
                                     transferSpeedText = ""
@@ -767,14 +767,14 @@ class MainActivity : ComponentActivity() {
                                 try { paired = adapter?.bondedDevices?.toList() ?: emptyList(); showDevices = true }
                                 catch (e: Exception) { status = "تعذّر قراءة الأجهزة المقترنة: ${e.localizedMessage}" }
                             }
-                        }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) { Text("اختيار جهاز Bluetooth مقترن") }
+                        }, enabled = !isTransferring, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) { Text("اختيار جهاز Bluetooth مقترن") }
                         if (showDevices) {
                             Text("الأجهزة المقترنة", color = Green, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             if (paired.isEmpty()) Text("لا توجد أجهزة مقترنة. قم بإقران الأجهزة من إعدادات Bluetooth أولاً.", color = Color.Gray, fontSize = 12.sp)
                             LazyColumn(Modifier.heightIn(max = 150.dp)) {
                                 items(paired) { device ->
                                     val label = try { device.name ?: device.address } catch (_: Exception) { device.address }
-                                    TextButton(onClick = {
+                                    TextButton(enabled = !isTransferring && selectedFiles.isNotEmpty(), onClick = {
                                         val files = selectedFiles
                                         if (files.isEmpty()) status = "اختر ملفات أولاً"
                                         else scope.launch {
@@ -801,10 +801,10 @@ class MainActivity : ComponentActivity() {
                                                     }
                                                 }
                                                 transferProgress = 1f
-                                                status = "Sent over Bluetooth: ${files.size} file(s)"
+                                                status = "تم الإرسال عبر Bluetooth: ${files.size} ملف"
                                                 notifyForStatus(status)
                                             } catch (e: Exception) {
-                                                status = "Bluetooth transfer cancelled or failed: ${e.localizedMessage ?: "connection closed"}"
+                                                status = "تعذّر الإرسال عبر Bluetooth: ${e.localizedMessage ?: "انقطع الاتصال"}"
                                             } finally {
                                                 isTransferring = false
                                                 transferSpeedText = ""
