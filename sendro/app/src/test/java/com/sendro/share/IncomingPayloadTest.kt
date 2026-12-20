@@ -1,0 +1,44 @@
+package com.sendro.share
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertThrows
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.EOFException
+import java.io.IOException
+import java.security.MessageDigest
+
+class IncomingPayloadTest {
+    private fun sha256(bytes: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(bytes)
+
+    @Test fun copiesPayloadWhenDigestMatches() {
+        val payload = byteArrayOf(10, 20, 30, 40)
+        val output = ByteArrayOutputStream()
+        copyAndVerifyIncomingPayload(DataInputStream(ByteArrayInputStream(payload)), output, payload.size.toLong(), sha256(payload))
+        assertArrayEquals(payload, output.toByteArray())
+    }
+
+    @Test fun rejectsPayloadWhenDigestDoesNotMatch() {
+        val payload = byteArrayOf(10, 20, 30, 40)
+        val output = ByteArrayOutputStream()
+        assertThrows(IOException::class.java) {
+            copyAndVerifyIncomingPayload(DataInputStream(ByteArrayInputStream(payload)), output, payload.size.toLong(), sha256(byteArrayOf(1, 2, 3, 4)))
+        }
+    }
+
+    @Test fun rejectsPayloadThatEndsBeforeDeclaredSize() {
+        val payload = byteArrayOf(10, 20)
+        val output = ByteArrayOutputStream()
+        assertThrows(EOFException::class.java) {
+            copyAndVerifyIncomingPayload(DataInputStream(ByteArrayInputStream(payload)), output, 4L, sha256(byteArrayOf(10, 20, 30, 40)))
+        }
+    }
+
+    @Test fun rejectsDigestWithWrongLength() {
+        assertThrows(IOException::class.java) {
+            copyAndVerifyIncomingPayload(DataInputStream(ByteArrayInputStream(byteArrayOf())), ByteArrayOutputStream(), 0L, byteArrayOf(1, 2))
+        }
+    }
+}
