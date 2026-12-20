@@ -195,6 +195,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun hasNotificationPermission(): Boolean =
+        Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
     private fun hasBluetoothConnect(): Boolean = Build.VERSION.SDK_INT < 31 ||
         ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
 
@@ -660,9 +664,10 @@ class MainActivity : ComponentActivity() {
                             (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("SENDRO address", address))
                             status = "تم نسخ عنوان الاستقبال"
                         }, modifier = Modifier.fillMaxWidth().height(44.dp), shape = RoundedCornerShape(14.dp)) { Text("نسخ عنوان الاستقبال") }
-                        Button(onClick = { startWifiReceiver { message -> runOnUiThread { status = message; notifyForStatus(message) } } }, modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(14.dp)) { Text("تشغيل استقبال Wi-Fi") }
+                        Button(onClick = { if (!hasNotificationPermission()) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) else startWifiReceiver { message -> runOnUiThread { status = message; notifyForStatus(message) } } }, modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(14.dp)) { Text("تشغيل استقبال Wi-Fi") }
                         OutlinedButton(onClick = {
-                            if (!hasBluetoothConnect()) permissions.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT))
+                            if (!hasNotificationPermission()) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            else if (!hasBluetoothConnect()) permissions.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT))
                             else startBluetoothReceiver { message -> runOnUiThread { status = message; notifyForStatus(message) } }
                         }, modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(14.dp)) { Text("تشغيل استقبال Bluetooth") }
                         OutlinedButton(onClick = { stopReceiverService { message -> runOnUiThread { status = message } } }, modifier = Modifier.fillMaxWidth().height(44.dp), shape = RoundedCornerShape(14.dp)) { Text("إيقاف الاستقبال") }
