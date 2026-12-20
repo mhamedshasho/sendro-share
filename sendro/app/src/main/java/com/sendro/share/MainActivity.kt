@@ -575,7 +575,22 @@ class MainActivity : ComponentActivity() {
                         }
                         Button(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(15.dp)) { Text(if (selectedFiles.isEmpty()) "استعراض الملفات" else "إضافة ملفات أخرى") }
                         if (selectedFiles.isNotEmpty()) {
-                            Text("${selectedFiles.size} ملف/ملفات محددة", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Row(
+                                modifier = Modifier.fillMaxWidth().background(Color(0xFFEAF2ED), RoundedCornerShape(14.dp)).padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text("جاهز للإرسال", color = Forest, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text("${selectedFiles.size} ملف/ملفات", color = Ink, fontSize = 11.sp)
+                                }
+                                Text(
+                                    android.text.format.Formatter.formatFileSize(this@MainActivity, selectedFiles.sumOf { it.length() }),
+                                    color = Green,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                             selectedFiles.forEachIndexed { index, file ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth().background(Canvas, RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 8.dp),
@@ -702,9 +717,11 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        Button(onClick = {
+                        Button(
+                            enabled = selectedFiles.isNotEmpty() && ip.isNotBlank() && !isTransferring,
+                            onClick = {
                             val files = selectedFiles
-                            if (files.isEmpty() || ip.isBlank()) status = "Choose files and enter the receiver IP"
+                            if (files.isEmpty() || ip.isBlank()) status = "اختر الملفات وحدد جهاز الاستقبال أولاً"
                             else scope.launch {
                                 isTransferring = true
                                 transferProgress = 0f
@@ -741,7 +758,7 @@ class MainActivity : ComponentActivity() {
                                     cancelActiveTransfer()
                                 }
                             }
-                        }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) { Text("إرسال عبر Wi-Fi") }
+                        }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) { Text(if (isTransferring) "جارٍ الإرسال..." else "إرسال عبر Wi-Fi") }
                         OutlinedButton(onClick = {
                             if (!hasBluetoothConnect()) permissions.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT))
                             else {
