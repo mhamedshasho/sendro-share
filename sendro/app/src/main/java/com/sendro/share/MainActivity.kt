@@ -644,10 +644,30 @@ class MainActivity : ComponentActivity() {
                             } else discoverNearby { peers -> runOnUiThread { nearbyPeers = peers } }
                         }, modifier = Modifier.fillMaxWidth()) { Text("البحث عن أجهزة SENDRO القريبة") }
                         if (nearbyPeers.isNotEmpty()) {
-                            Text("أجهزة SENDRO المكتشفة", color = Green, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("الأجهزة المتاحة · " + nearbyPeers.size, color = Green, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             nearbyPeers.forEach { peer ->
-                                OutlinedButton(onClick = { ip = peer.second; status = "تم اختيار " + peer.first + " · " + peer.second }, modifier = Modifier.fillMaxWidth()) {
-                                    Text(peer.first + " · " + peer.second)
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = CardDefaults.cardColors(containerColor = Canvas)
+                                ) {
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Box(Modifier.size(38.dp).background(Color.White, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                                            Text("📱", fontSize = 19.sp)
+                                        }
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Text(peer.first.removePrefix("SENDRO-"), color = Ink, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                            Text(peer.second, color = Color.Gray, fontSize = 11.sp)
+                                        }
+                                        Button(onClick = {
+                                            ip = peer.second
+                                            status = "تم اختيار الجهاز " + peer.first
+                                        }, shape = RoundedCornerShape(12.dp)) { Text("اختيار") }
+                                    }
                                 }
                             }
                         }
