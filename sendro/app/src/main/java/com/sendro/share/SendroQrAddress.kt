@@ -29,7 +29,8 @@ internal object SendroQrAddress {
         val octets = host.split(".")
         if (octets.size != 4) return null
         val numbers = octets.map { part ->
-            if (part.isEmpty() || (part.length > 1 && part.startsWith("0"))) return null
+            if (part.isEmpty() || part.any { it !in '0'..'9' } ||
+                (part.length > 1 && part.startsWith("0"))) return null
             part.toIntOrNull()?.takeIf { it in 0..255 } ?: return null
         }
         val a = numbers[0]
