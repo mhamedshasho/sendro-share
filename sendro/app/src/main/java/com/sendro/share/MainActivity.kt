@@ -132,6 +132,7 @@ class MainActivity : ComponentActivity() {
     private var nsdRegistration: NsdManager.RegistrationListener? = null
     private var nsdDiscovery: NsdManager.DiscoveryListener? = null
     private val discoveredPeers = linkedMapOf<String, String>()
+    private var discoveryGeneration = 0
     private var incomingRequest by mutableStateOf<IncomingTransferRequest?>(null)
     private var transferHistory by mutableStateOf<List<TransferHistoryEntry>>(emptyList())
     private var showClearHistoryDialog by mutableStateOf(false)
@@ -332,22 +333,33 @@ class MainActivity : ComponentActivity() {
     private fun discoverNearby(onUpdate: (List<Pair<String, String>>) -> Unit) {
         if (nsdDiscovery != null) return
         discoveredPeers.clear()
+        val generation = ++discoveryGeneration
         val listener = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(serviceType: String) { }
-            override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) { nsdDiscovery = null; onUpdate(emptyList()) }
+            override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
+                if (generation != discoveryGeneration) return
+                nsdDiscovery = null
+                discoveredPeers.clear()
+                onUpdate(emptyList())
+            }
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) { }
-            override fun onDiscoveryStopped(serviceType: String) { nsdDiscovery = null }
+            override fun onDiscoveryStopped(serviceType: String) {
+                if (generation == discoveryGeneration) nsdDiscovery = null
+            }
             override fun onServiceLost(serviceInfo: NsdServiceInfo) {
+                if (generation != discoveryGeneration) return
                 discoveredPeers.remove(serviceInfo.serviceName)
                 onUpdate(discoveredPeers.map { it.key to it.value })
             }
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
+                if (generation != discoveryGeneration) return
                 if (serviceInfo.serviceType.trimEnd('.') != "_sendro._tcp") return
                 if (!serviceInfo.serviceName.startsWith("SENDRO-")) return
                 try {
                     nsdManager.resolveService(serviceInfo, object : NsdManager.ResolveListener {
                         override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) { }
                         override fun onServiceResolved(info: NsdServiceInfo) {
+                            if (generation != discoveryGeneration) return
                             val host = info.host?.hostAddress ?: return
                             discoveredPeers[info.serviceName] = host
                             onUpdate(discoveredPeers.map { it.key to it.value })
@@ -362,9 +374,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun stopNearbyDiscovery() {
-        val listener = nsdDiscovery ?: return
-        try { nsdManager.stopServiceDiscovery(listener) } catch (_: Exception) { }
+        discoveryGeneration++
+        val listener = nsdDiscovery
         nsdDiscovery = null
+        discoveredPeers.clear()
+        if (listener != null) {
+            try { nsdManager.stopServiceDiscovery(listener) } catch (_: Exception) { }
+        }
     }
 
     private fun startReceiverService(action: String, onStatus: (String) -> Unit) {
