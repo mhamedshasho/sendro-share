@@ -13,3 +13,11 @@ internal fun canFitIncomingFile(fileSizeBytes: Long, availableBytes: Long): Bool
     if (fileSizeBytes < 0 || availableBytes < STORAGE_SAFETY_RESERVE_BYTES) return false
     return fileSizeBytes <= availableBytes - STORAGE_SAFETY_RESERVE_BYTES
 }
+
+internal fun encodeTransferFileName(name: String): ByteArray {
+    val encoded = name.toByteArray(Charsets.UTF_8)
+    require(encoded.isNotEmpty() && encoded.size <= 512) {
+        "File name must contain between 1 and 512 UTF-8 bytes"
+    }
+    return encoded
+}
