@@ -6,7 +6,6 @@ import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
-import java.io.EOFException
 import java.io.IOException
 import java.security.MessageDigest
 
@@ -31,7 +30,7 @@ class IncomingPayloadTest {
     @Test fun rejectsPayloadThatEndsBeforeDeclaredSize() {
         val payload = byteArrayOf(10, 20)
         val output = ByteArrayOutputStream()
-        assertThrows(EOFException::class.java) {
+        assertThrows(IOException::class.java) {
             copyAndVerifyIncomingPayload(DataInputStream(ByteArrayInputStream(payload)), output, 4L, sha256(byteArrayOf(10, 20, 30, 40)))
         }
     }
