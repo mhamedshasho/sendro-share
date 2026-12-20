@@ -208,6 +208,9 @@ class ReceiverForegroundService : Service() {
 
     private fun stopReceiver() {
         pendingDecision?.let { it.accepted.set(false); it.latch.countDown() }
+        val stoppedMessage = "تم إيقاف الاستقبال"
+        getSharedPreferences(STATE_PREFS, MODE_PRIVATE).edit().putString(STATE_STATUS, stoppedMessage).apply()
+        sendBroadcast(Intent(ACTION_STATUS_UPDATE).setPackage(packageName).putExtra(EXTRA_STATUS, stoppedMessage))
         try { activeWifiClient?.close() } catch (_: Exception) {}
         try { activeBluetoothClient?.close() } catch (_: Exception) {}
         try { wifiServer?.close() } catch (_: Exception) {}
@@ -248,6 +251,7 @@ class ReceiverForegroundService : Service() {
     }
 
     private fun publishStatus(message: String) {
+        getSharedPreferences(STATE_PREFS, MODE_PRIVATE).edit().putString(STATE_STATUS, message).apply()
         updateNotification(message)
         sendBroadcast(Intent(ACTION_STATUS_UPDATE).setPackage(packageName).putExtra(EXTRA_STATUS, message))
     }
@@ -290,6 +294,8 @@ class ReceiverForegroundService : Service() {
         const val ACTION_REJECT = "com.sendro.share.REJECT_INCOMING"
         const val ACTION_STATUS_UPDATE = "com.sendro.share.RECEIVER_STATUS_UPDATE"
         const val EXTRA_STATUS = "status"
+        const val STATE_PREFS = "receiver_service_state"
+        const val STATE_STATUS = "status"
         private const val CHANNEL_ID = "sendro_receiver_service"
         private const val REQUEST_CHANNEL_ID = "sendro_incoming_requests"
         private const val NOTIFICATION_ID = 4201
