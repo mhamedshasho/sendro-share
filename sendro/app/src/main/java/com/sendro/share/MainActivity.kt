@@ -350,6 +350,7 @@ class MainActivity : ComponentActivity() {
                 onStatus("Bluetooth receiver is ready · pair devices in Android settings")
                 while (true) {
                     val client = server.accept()
+                    client.soTimeout = 65_000
                     try {
                         val input = DataInputStream(BufferedInputStream(client.inputStream))
                         val nameLength = input.readInt()
@@ -393,6 +394,7 @@ class MainActivity : ComponentActivity() {
                 val device: BluetoothDevice = adapter!!.getRemoteDevice(address)
                 socket = device.createRfcommSocketToServiceRecord(SPP_UUID)
                 socket.connect()
+                socket.soTimeout = 65_000
                 writeFile(file, DataOutputStream(BufferedOutputStream(socket.outputStream)), DataInputStream(BufferedInputStream(socket.inputStream)))
                 onStatus("Sent over Bluetooth: ${file.name}")
             } catch (e: Exception) { onStatus("Bluetooth send failed: ${e.localizedMessage ?: "error"}") }
