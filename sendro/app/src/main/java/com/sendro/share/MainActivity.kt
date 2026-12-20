@@ -511,8 +511,13 @@ class MainActivity : ComponentActivity() {
         response: DataInputStream,
         onProgress: (Long, Long, Long) -> Unit = { _, _, _ -> }
     ) {
-        val name = file.name.toByteArray(Charsets.UTF_8)
+        val name = try {
+            encodeTransferFileName(file.name)
+        } catch (e: IllegalArgumentException) {
+            throw IOException("File name is too long or invalid for SENDRO", e)
+        }
         val total = file.length()
+        if (total < 0) throw IOException("Could not determine file size")
         out.writeInt(name.size); out.write(name); out.writeLong(total)
         out.flush()
         val approval = try { response.readUnsignedByte() } catch (e: Exception) {
