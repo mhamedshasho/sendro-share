@@ -132,7 +132,8 @@ class ReceiverForegroundService : Service() {
     private fun registerWifiService(port: Int) {
         if (nsdRegistration != null) return
         val info = NsdServiceInfo().apply {
-            serviceName = SERVICE_NAME
+            val deviceName = getSharedPreferences("sendro_profile", MODE_PRIVATE).getString("name", Build.MODEL) ?: Build.MODEL
+            serviceName = "SENDRO-" + deviceName.take(18)
             serviceType = "_sendro._tcp."
             setPort(port)
         }
