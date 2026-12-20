@@ -449,7 +449,8 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun SendroScreen() {
-        var status by remember { mutableStateOf("Ready to share") }
+        var activeTab by remember { mutableStateOf("home") }
+        var status by remember { mutableStateOf("جاهز للمشاركة") }
         LaunchedEffect(receiverServiceStatus) {
             if (receiverServiceStatus.isNotBlank()) status = receiverServiceStatus
         }
@@ -528,7 +529,33 @@ class MainActivity : ComponentActivity() {
                         Text("بلا حسابات، بلا سحابة، بلا إعلانات.", color = Color(0xFFD1E1D9), fontSize = 13.sp)
                         Text("ملفاتك تنتقل مباشرة بين أجهزتك.", color = Gold, fontSize = 12.sp)
                     }
-                    Text("إرسال ملف", color = Green, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Button(
+                            onClick = { activeTab = "send" },
+                            modifier = Modifier.weight(1f).height(58.dp),
+                            shape = RoundedCornerShape(18.dp)
+                        ) {
+                            Text("➤  إرسال", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = { activeTab = "receive" },
+                            modifier = Modifier.weight(1f).height(58.dp),
+                            shape = RoundedCornerShape(18.dp)
+                        ) {
+                            Text("↓  استقبال", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (activeTab == "home") {
+                        CardBlock {
+                            Text("كيف تستخدم SENDRO؟", color = Forest, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            Text("1. اختر إرسال أو استقبال.", color = Ink, fontSize = 13.sp)
+                            Text("2. اختر الملفات أو الجهاز القريب.", color = Ink, fontSize = 13.sp)
+                            Text("3. وافق على الاستقبال في الجهاز الآخر.", color = Ink, fontSize = 13.sp)
+                            Text("لا تحتاج إلى حساب أو إنترنت خارجي.", color = Green, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    if (activeTab == "send") {
+                    Text("إرسال ملفات", color = Green, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     CardBlock {
                         Button(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(15.dp)) { Text(if (selectedFiles.isEmpty()) "اختر ملفات" else "إضافة ملفات") }
                         if (selectedFiles.isNotEmpty()) {
@@ -675,7 +702,9 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-                    Text("استقبال الملفات", color = Green, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                    }
+                    if (activeTab == "receive") {
+                    Text("استقبال الملفات", color = Green, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     CardBlock {
                         Text("استقبال عبر Wi-Fi", fontWeight = FontWeight.Bold, color = Ink)
                         Text("١. شغّل الاستقبال على هذا الهاتف. ٢. انسخ العنوان وأرسله إلى الجهاز الآخر.", color = Color.Gray, fontSize = 12.sp)
@@ -693,7 +722,9 @@ class MainActivity : ComponentActivity() {
                         }, modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(14.dp)) { Text("تشغيل استقبال Bluetooth") }
                         OutlinedButton(onClick = { stopReceiverService { message -> runOnUiThread { status = message } } }, modifier = Modifier.fillMaxWidth().height(44.dp), shape = RoundedCornerShape(14.dp)) { Text("إيقاف الاستقبال") }
                     }
-                    Column(Modifier.fillMaxWidth().weight(1f, fill = false).background(Color.White, RoundedCornerShape(16.dp)).padding(14.dp)) {
+                    }
+                    if (activeTab != "home") {
+                    Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(16.dp)).padding(14.dp)) {
                         Text("تقدم النقل", color = Green, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                         LinearProgressIndicator(progress = { transferProgress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                         if (transferSpeedText.isNotBlank()) Text("السرعة: $transferSpeedText", color = Ink, fontSize = 12.sp)
@@ -701,6 +732,8 @@ class MainActivity : ComponentActivity() {
                         Text("الحالة", color = Green, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                         Spacer(Modifier.height(5.dp)); Text(status, color = Ink, fontSize = 13.sp)
                     }
+                    }
+                    if (activeTab == "home") {
                     CardBlock {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -731,6 +764,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+                    }
                     }
                     Text("SENDRO · مشاركة بسيطة، لا شيء أكثر.", modifier = Modifier.align(Alignment.CenterHorizontally), color = Color(0xFF87928C), fontSize = 11.sp)
                 }
