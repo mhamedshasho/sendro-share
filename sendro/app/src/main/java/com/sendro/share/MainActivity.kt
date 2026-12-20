@@ -846,7 +846,7 @@ class MainActivity : ComponentActivity() {
                             status = "تم نسخ عنوان الاستقبال"
                         }, modifier = Modifier.fillMaxWidth().height(44.dp), shape = RoundedCornerShape(14.dp)) { Text("نسخ عنوان الاستقبال") }
                         Button(
-                            onClick = { if (!hasNotificationPermission()) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) else startWifiReceiver { message -> runOnUiThread { status = message; notifyForStatus(message) } },
+                            onClick = { if (!hasNotificationPermission()) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) else startWifiReceiver { message -> runOnUiThread { status = message; notifyForStatus(message) } } },
                             enabled = !receiverIsRunning,
                             modifier = Modifier.fillMaxWidth().height(46.dp),
                             shape = RoundedCornerShape(14.dp)
