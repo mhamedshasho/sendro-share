@@ -15,6 +15,8 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -67,6 +69,10 @@ class MainActivity : ComponentActivity() {
     private var wifiServer: ServerSocket? = null
     private var bluetoothServer: BluetoothServerSocket? = null
     private val adapter: BluetoothAdapter? get() = BluetoothAdapter.getDefaultAdapter()
+    private val nsdManager: NsdManager by lazy { getSystemService(NsdManager::class.java) }
+    private var nsdRegistration: NsdManager.RegistrationListener? = null
+    private var nsdDiscovery: NsdManager.DiscoveryListener? = null
+    private val discoveredPeers = linkedMapOf<String, String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -180,13 +186,70 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun registerWifiService(port: Int) {
+        if (nsdRegistration != null) return
+        val info = NsdServiceInfo().apply {
+            serviceName = "SENDRO-" + Build.MODEL.take(18)
+            serviceType = "_sendro._tcp."
+            setPort(port)
+        }
+        val listener = object : NsdManager.RegistrationListener {
+            override fun onServiceRegistered(serviceInfo: NsdServiceInfo) { }
+            override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) { nsdRegistration = null }
+            override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) { nsdRegistration = null }
+            override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) { }
+        }
+        nsdRegistration = listener
+        try { nsdManager.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener) }
+        catch (_: Exception) { nsdRegistration = null }
+    }
+
+    private fun discoverNearby(onUpdate: (List<Pair<String, String>>) -> Unit) {
+        if (nsdDiscovery != null) return
+        discoveredPeers.clear()
+        val listener = object : NsdManager.DiscoveryListener {
+            override fun onDiscoveryStarted(serviceType: String) { }
+            override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) { nsdDiscovery = null; onUpdate(emptyList()) }
+            override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) { }
+            override fun onDiscoveryStopped(serviceType: String) { nsdDiscovery = null }
+            override fun onServiceLost(serviceInfo: NsdServiceInfo) {
+                discoveredPeers.remove(serviceInfo.serviceName)
+                onUpdate(discoveredPeers.map { it.key to it.value })
+            }
+            override fun onServiceFound(serviceInfo: NsdServiceInfo) {
+                if (serviceInfo.serviceType.trimEnd('.') != "_sendro._tcp") return
+                if (!serviceInfo.serviceName.startsWith("SENDRO-")) return
+                try {
+                    nsdManager.resolveService(serviceInfo, object : NsdManager.ResolveListener {
+                        override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) { }
+                        override fun onServiceResolved(info: NsdServiceInfo) {
+                            val host = info.host?.hostAddress ?: return
+                            discoveredPeers[info.serviceName] = host
+                            onUpdate(discoveredPeers.map { it.key to it.value })
+                        }
+                    })
+                } catch (_: Exception) { }
+            }
+        }
+        nsdDiscovery = listener
+        try { nsdManager.discoverServices("_sendro._tcp.", NsdManager.PROTOCOL_DNS_SD, listener) }
+        catch (_: Exception) { nsdDiscovery = null; onUpdate(emptyList()) }
+    }
+
+    private fun stopNearbyDiscovery() {
+        val listener = nsdDiscovery ?: return
+        try { nsdManager.stopServiceDiscovery(listener) } catch (_: Exception) { }
+        nsdDiscovery = null
+    }
+
     private fun startWifiReceiver(onStatus: (String) -> Unit) {
         if (wifiServer != null) { onStatus("Wi-Fi receiver is already running"); return }
         Thread {
             try {
                 val server = ServerSocket(WIFI_PORT)
                 wifiServer = server
-                onStatus("Wi-Fi ready · ${localIp()}:$WIFI_PORT")
+                registerWifiService(server.localPort)
+                onStatus("Wi-Fi ready · " + localIp() + ":" + WIFI_PORT + " · SENDRO discovery active")
                 while (!server.isClosed) {
                     val client = server.accept()
                     try { onStatus("Received: ${receiveFrom(client)}") }
@@ -267,6 +330,7 @@ class MainActivity : ComponentActivity() {
         var ip by remember { mutableStateOf("") }
         var selectedFiles by remember { mutableStateOf<List<File>>(emptyList()) }
         var paired by remember { mutableStateOf<List<BluetoothDevice>>(emptyList()) }
+        var nearbyPeers by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
                 var showDevices by remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
         var showNotificationPrompt by remember {
@@ -334,7 +398,18 @@ class MainActivity : ComponentActivity() {
                         Button(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(15.dp)) { Text(if (selectedFiles.isEmpty()) "اختر ملفات" else "إضافة ملفات") }
                         if (selectedFiles.isNotEmpty()) Text("${selectedFiles.size} ملف/ملفات محددة", color = Ink, fontSize = 12.sp)
                         OutlinedButton(onClick = { folderPicker.launch(null) }, modifier = Modifier.fillMaxWidth()) { Text("إضافة مجلد كامل") }
-                        OutlinedTextField(value = ip, onValueChange = { ip = it }, modifier = Modifier.fillMaxWidth(), label = { Text("عنوان IP لجهاز الاستقبال") }, placeholder = { Text("192.168.1.20") }, singleLine = true, shape = RoundedCornerShape(14.dp))
+                        OutlinedTextField(value = ip, onValueChange = { ip = it }, modifier = Modifier.fillMaxWidth(), label = { Text("عنوان IP لجهاز الاستقبال") }, placeholder = { Text("192.168.1.20") }, singleLine = true, shape = RoundedCornerShape(14.dp))                        OutlinedButton(onClick = {
+                            discoverNearby { peers -> runOnUiThread { nearbyPeers = peers } }
+                            status = "Searching for nearby SENDRO devices on this Wi-Fi..."
+                        }, modifier = Modifier.fillMaxWidth()) { Text("البحث عن أجهزة SENDRO القريبة") }
+                        if (nearbyPeers.isNotEmpty()) {
+                            Text("أجهزة SENDRO المكتشفة", color = Green, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            nearbyPeers.forEach { peer ->
+                                OutlinedButton(onClick = { ip = peer.second; status = "تم اختيار " + peer.first + " · " + peer.second }, modifier = Modifier.fillMaxWidth()) {
+                                    Text(peer.first + " · " + peer.second)
+                                }
+                            }
+                        }
                         Button(onClick = {
                             val files = selectedFiles
                             if (files.isEmpty() || ip.isBlank()) status = "Choose files and enter the receiver IP"
@@ -438,6 +513,9 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         try { wifiServer?.close() } catch (_: Exception) {}
         try { bluetoothServer?.close() } catch (_: Exception) {}
+        stopNearbyDiscovery()
+        nsdRegistration?.let { try { nsdManager.unregisterService(it) } catch (_: Exception) {} }
+        nsdRegistration = null
         super.onDestroy()
     }
 }
