@@ -20,6 +20,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.StatFs
 import android.os.Environment
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.provider.MediaStore
@@ -86,6 +88,7 @@ private data class IncomingTransferRequest(
 )
 
 class MainActivity : ComponentActivity() {
+    private var vpnActive by mutableStateOf(false)
     private var receiverServiceStatus by mutableStateOf("")
     private var receiverIsRunning by mutableStateOf(false)
     private val receiverStatusReceiver = object : BroadcastReceiver() {
@@ -595,6 +598,16 @@ class MainActivity : ComponentActivity() {
                             Text("لا تحتاج إلى حساب أو إنترنت خارجي.", color = Green, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
+                    if (vpnActive && (activeTab == "send" || activeTab == "receive")) {
+                        CardBlock {
+                            Text("تم اكتشاف اتصال VPN", color = Color(0xFFB45309), fontWeight = FontWeight.Bold)
+                            Text("قد يمنع VPN ظهور الأجهزة القريبة أو الاتصال بالشبكة المحلية. إذا لم يظهر الجهاز الآخر، أوقف VPN مؤقتاً من إعدادات الهاتف ثم أعد البحث. وجود VPN لا يعني دائماً أن النقل سيفشل.", color = Ink, fontSize = 12.sp)
+                            OutlinedButton(onClick = {
+                                try { startActivity(Intent(android.provider.Settings.ACTION_VPN_SETTINGS)) }
+                                catch (_: Exception) { status = "افتح إعدادات الهاتف ثم VPN لإدارة الاتصال" }
+                            }, modifier = Modifier.fillMaxWidth()) { Text("فتح إعدادات VPN") }
+                        }
+                    }
                     if (activeTab == "send") {
                     Text("إرسال ملفات", color = Green, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     CardBlock {
@@ -1069,6 +1082,18 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun CardBlock(content: @Composable ColumnScope.() -> Unit) {
         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(20.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+    }
+
+    private fun refreshVpnStatus() {
+        val manager = getSystemService(ConnectivityManager::class.java)
+        val network = manager.activeNetwork
+        vpnActive = network != null && manager.getNetworkCapabilities(network)
+            ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshVpnStatus()
     }
 
     override fun onStart() {
