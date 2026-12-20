@@ -34,6 +34,7 @@ class ReceiverForegroundService : Service() {
     @Volatile private var activeBluetoothClient: BluetoothSocket? = null
     @Volatile private var pendingDecision: PendingDecision? = null
     private val wifiRunning = AtomicBoolean(false)
+    private val stopping = AtomicBoolean(false)
     private val nsdManager by lazy { getSystemService(NsdManager::class.java) }
     @Volatile private var nsdRegistration: NsdManager.RegistrationListener? = null
     private val bluetoothRunning = AtomicBoolean(false)
@@ -72,6 +73,11 @@ class ReceiverForegroundService : Service() {
             ACTION_REJECT -> { resolveApproval(intent, accepted = false); return START_NOT_STICKY }
         }
 
+        if (intent?.action == ACTION_START_WIFI ||
+            intent?.action == ACTION_START_BLUETOOTH ||
+            intent?.action == ACTION_START_BOTH
+        ) stopping.set(false)
+
         val notification = buildStatusNotification("جاهز لاستقبال الملفات")
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(NOTIFICATION_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
@@ -94,7 +100,7 @@ class ReceiverForegroundService : Service() {
                 wifiServer = server
                 registerWifiService(server.localPort)
                 publishStatus("استقبال Wi-Fi يعمل · المنفذ $WIFI_PORT")
-                while (!server.isClosed) {
+                while (!server.isClosed && !stopping.get()) {
                     val client = server.accept()
                     activeWifiClient = client
                     try {
@@ -106,14 +112,14 @@ class ReceiverForegroundService : Service() {
                             }
                         }
                     } catch (e: Exception) {
-                        publishStatus("فشل استقبال Wi-Fi: " + (e.localizedMessage ?: "خطأ"))
+                        if (!stopping.get()) publishStatus("فشل استقبال Wi-Fi: " + (e.localizedMessage ?: "خطأ"))
                     } finally {
                         try { client.close() } catch (_: Exception) {}
-                        activeWifiClient = null
+                        if (activeWifiClient === client) activeWifiClient = null
                     }
                 }
             } catch (e: Exception) {
-                publishStatus("تعذر تشغيل استقبال Wi-Fi: " + (e.localizedMessage ?: "خطأ"))
+                if (!stopping.get()) publishStatus("تعذر تشغيل استقبال Wi-Fi: " + (e.localizedMessage ?: "خطأ"))
             } finally {
                 nsdRegistration?.let { listener ->
                     try { nsdManager.unregisterService(listener) } catch (_: Exception) { }
@@ -122,7 +128,7 @@ class ReceiverForegroundService : Service() {
                 wifiServer = null
                 wifiRunning.set(false)
                 sendBroadcast(Intent(ACTION_STATUS_UPDATE).setPackage(packageName)
-                    .putExtra(EXTRA_STATUS, if (bluetoothRunning.get()) "استقبال Bluetooth يعمل" else "تم إيقاف استقبال Wi-Fi")
+                    .putExtra(EXTRA_STATUS, if (bluetoothRunning.get()) "استقبال Bluetooth يعمل" else if (stopping.get()) "تم إيقاف الاستقبال" else "تم إيقاف استقبال Wi-Fi")
                     .putExtra(EXTRA_RECEIVER_RUNNING, bluetoothRunning.get()))
                 if (!bluetoothRunning.get()) stopSelf()
             }
@@ -165,7 +171,7 @@ class ReceiverForegroundService : Service() {
                 )
                 bluetoothServer = server
                 publishStatus("استقبال Bluetooth يعمل")
-                while (true) {
+                while (!stopping.get()) {
                     val client = server.accept()
                     activeBluetoothClient = client
                     try {
@@ -176,19 +182,19 @@ class ReceiverForegroundService : Service() {
                             }
                         }
                     } catch (e: Exception) {
-                        publishStatus("فشل استقبال Bluetooth: " + (e.localizedMessage ?: "خطأ"))
+                        if (!stopping.get()) publishStatus("فشل استقبال Bluetooth: " + (e.localizedMessage ?: "خطأ"))
                     } finally {
                         try { client.close() } catch (_: Exception) {}
-                        activeBluetoothClient = null
+                        if (activeBluetoothClient === client) activeBluetoothClient = null
                     }
                 }
             } catch (e: Exception) {
-                publishStatus("تعذر تشغيل استقبال Bluetooth: " + (e.localizedMessage ?: "خطأ"))
+                if (!stopping.get()) publishStatus("تعذر تشغيل استقبال Bluetooth: " + (e.localizedMessage ?: "خطأ"))
             } finally {
                 bluetoothServer = null
                 bluetoothRunning.set(false)
                 sendBroadcast(Intent(ACTION_STATUS_UPDATE).setPackage(packageName)
-                    .putExtra(EXTRA_STATUS, if (wifiRunning.get()) "استقبال Wi-Fi يعمل · المنفذ $WIFI_PORT" else "تم إيقاف استقبال Bluetooth")
+                    .putExtra(EXTRA_STATUS, if (wifiRunning.get()) "استقبال Wi-Fi يعمل · المنفذ $WIFI_PORT" else if (stopping.get()) "تم إيقاف الاستقبال" else "تم إيقاف استقبال Bluetooth")
                     .putExtra(EXTRA_RECEIVER_RUNNING, wifiRunning.get()))
                 if (!wifiRunning.get()) stopSelf()
             }
@@ -236,10 +242,11 @@ class ReceiverForegroundService : Service() {
             catch (_: InterruptedException) { false }
         synchronized(this) { if (pendingDecision === decision) pendingDecision = null }
         getSystemService(NotificationManager::class.java).cancel(REQUEST_NOTIFICATION_ID)
-        return accepted
+        return accepted && !stopping.get()
     }
 
     private fun stopReceiver() {
+        stopping.set(true)
         pendingDecision?.let { it.accepted.set(false); it.latch.countDown() }
         val stoppedMessage = "تم إيقاف الاستقبال"
         sendStatusSnapshot(stoppedMessage, running = false)
@@ -283,6 +290,7 @@ class ReceiverForegroundService : Service() {
     }
 
     private fun publishStatus(message: String) {
+        if (stopping.get()) return
         updateNotification(message)
         sendStatusSnapshot(message)
     }
@@ -323,6 +331,7 @@ class ReceiverForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        stopping.set(true)
         pendingDecision?.let { it.accepted.set(false); it.latch.countDown() }
         try { activeWifiClient?.close() } catch (_: Exception) {}
         try { activeBluetoothClient?.close() } catch (_: Exception) {}
