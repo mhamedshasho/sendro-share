@@ -321,7 +321,8 @@ class MainActivity : ComponentActivity() {
             val nameLength = input.readInt()
             if (nameLength !in 1..512) throw IOException("Invalid file name")
             val nameBytes = ByteArray(nameLength); input.readFully(nameBytes)
-            val name = String(nameBytes, Charsets.UTF_8)
+            val name = try { decodeTransferFileName(nameBytes) }
+            catch (e: Exception) { throw IOException("Invalid UTF-8 file name", e) }
             val size = input.readLong()
             if (size < 0) throw IOException("Invalid file size")
             val response = DataOutputStream(it.getOutputStream())
@@ -445,7 +446,8 @@ class MainActivity : ComponentActivity() {
                         val nameLength = input.readInt()
                         if (nameLength !in 1..512) throw IOException("Invalid file name")
                         val bytes = ByteArray(nameLength); input.readFully(bytes)
-                        val name = String(bytes, Charsets.UTF_8)
+                        val name = try { decodeTransferFileName(bytes) }
+                        catch (e: Exception) { throw IOException("Invalid UTF-8 file name", e) }
                         val size = input.readLong()
                         if (size < 0) throw IOException("Invalid file size")
                         val response = DataOutputStream(client.outputStream)
