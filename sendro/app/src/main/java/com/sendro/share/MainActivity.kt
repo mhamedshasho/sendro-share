@@ -557,7 +557,17 @@ class MainActivity : ComponentActivity() {
                     if (activeTab == "send") {
                     Text("إرسال ملفات", color = Green, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     CardBlock {
-                        Button(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(15.dp)) { Text(if (selectedFiles.isEmpty()) "اختر ملفات" else "إضافة ملفات") }
+                        Text("اختر حسب نوع المحتوى", color = Forest, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(selected = false, onClick = { picker.launch(arrayOf("image/*")) }, label = { Text("صور", fontSize = 11.sp) })
+                            FilterChip(selected = false, onClick = { picker.launch(arrayOf("video/*")) }, label = { Text("فيديو", fontSize = 11.sp) })
+                            FilterChip(selected = false, onClick = { picker.launch(arrayOf("audio/*")) }, label = { Text("صوت", fontSize = 11.sp) })
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(selected = false, onClick = { picker.launch(arrayOf("application/pdf")) }, label = { Text("PDF", fontSize = 11.sp) })
+                            FilterChip(selected = false, onClick = { picker.launch(arrayOf("*/*")) }, label = { Text("كل الملفات", fontSize = 11.sp) })
+                        }
+                        Button(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(15.dp)) { Text(if (selectedFiles.isEmpty()) "استعراض الملفات" else "إضافة ملفات أخرى") }
                         if (selectedFiles.isNotEmpty()) {
                             Text("${selectedFiles.size} ملف/ملفات محددة", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             selectedFiles.forEachIndexed { index, file ->
