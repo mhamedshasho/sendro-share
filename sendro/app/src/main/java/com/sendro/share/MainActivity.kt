@@ -9,6 +9,7 @@ import android.content.ContentValues
 import android.content.ClipboardManager
 import android.content.ClipData
 import android.content.pm.PackageManager
+import android.content.pm.ApplicationInfo
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -53,6 +54,8 @@ import java.io.IOException
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.UUID
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 private val Forest = Color(0xFF123B32)
 private val Green = Color(0xFF1D6B57)
@@ -142,6 +145,34 @@ class MainActivity : ComponentActivity() {
             }
             "Connect to the same Wi-Fi network"
         } catch (_: Exception) { "Connect to the same Wi-Fi network" }
+    }
+
+    private fun exportInstalledApp(app: ApplicationInfo): File {
+        val packageInfo = if (Build.VERSION.SDK_INT >= 33) {
+            packageManager.getPackageInfo(app.packageName, PackageManager.PackageInfoFlags.of(PackageManager.GET_META_DATA.toLong()))
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageInfo(app.packageName, PackageManager.GET_META_DATA)
+        }
+        val appName = app.loadLabel(packageManager).toString()
+            .replace(Regex("[^A-Za-z0-9._ -]"), "_").take(60).ifBlank { "app" }
+        val baseApk = File(app.sourceDir)
+        if (!baseApk.isFile) throw IOException("APK source is unavailable")
+        val splits = packageInfo.applicationInfo?.splitSourceDirs?.map(::File).orEmpty().filter { it.isFile }
+        if (splits.isEmpty()) {
+            val output = File(cacheDir, "$appName-\${app.packageName}.apk")
+            baseApk.inputStream().use { input -> output.outputStream().use { input.copyTo(it) } }
+            return output
+        }
+        val output = File(cacheDir, "$appName-\${app.packageName}-split-apks.zip")
+        ZipOutputStream(output.outputStream().buffered()).use { zip ->
+            (listOf(baseApk) + splits).forEach { source ->
+                zip.putNextEntry(ZipEntry(source.name))
+                source.inputStream().use { it.copyTo(zip) }
+                zip.closeEntry()
+            }
+        }
+        return output
     }
 
     private fun saveIncoming(name: String, size: Long, input: DataInputStream): String {
@@ -331,6 +362,8 @@ class MainActivity : ComponentActivity() {
         var selectedFiles by remember { mutableStateOf<List<File>>(emptyList()) }
         var paired by remember { mutableStateOf<List<BluetoothDevice>>(emptyList()) }
         var nearbyPeers by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+        var installedApps by remember { mutableStateOf<List<ApplicationInfo>>(emptyList()) }
+        var showAppsDialog by remember { mutableStateOf(false) }
                 var showDevices by remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
         var showNotificationPrompt by remember {
@@ -401,8 +434,18 @@ class MainActivity : ComponentActivity() {
                     CardBlock {
                         Button(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(15.dp)) { Text(if (selectedFiles.isEmpty()) "اختر ملفات" else "إضافة ملفات") }
                         if (selectedFiles.isNotEmpty()) Text("${selectedFiles.size} ملف/ملفات محددة", color = Ink, fontSize = 12.sp)
+                        OutlinedButton(onClick = {
+                            try {
+                                installedApps = packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
+                                    .filter { it.packageName != packageName && (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 && File(it.sourceDir).isFile }
+                                    .sortedBy { it.loadLabel(packageManager).toString().lowercase() }
+                                showAppsDialog = true
+                            } catch (e: Exception) { status = "Could not list installed apps: \${e.localizedMessage}" }
+                        }, modifier = Modifier.fillMaxWidth()) { Text("مشاركة تطبيق مثبت (APK)") }
+
                         OutlinedButton(onClick = { folderPicker.launch(null) }, modifier = Modifier.fillMaxWidth()) { Text("إضافة مجلد كامل") }
-                        OutlinedTextField(value = ip, onValueChange = { ip = it }, modifier = Modifier.fillMaxWidth(), label = { Text("عنوان IP لجهاز الاستقبال") }, placeholder = { Text("192.168.1.20") }, singleLine = true, shape = RoundedCornerShape(14.dp))                        OutlinedButton(onClick = {
+                        OutlinedTextField(value = ip, onValueChange = { ip = it }, modifier = Modifier.fillMaxWidth(), label = { Text("عنوان IP لجهاز الاستقبال") }, placeholder = { Text("192.168.1.20") }, singleLine = true, shape = RoundedCornerShape(14.dp))
+                        OutlinedButton(onClick = {
                             status = "Searching for nearby SENDRO devices on this Wi-Fi..."
                             if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.NEARBY_WIFI_DEVICES) != PackageManager.PERMISSION_GRANTED) {
                                 nearbyWifiPermission.launch(Manifest.permission.NEARBY_WIFI_DEVICES)
@@ -489,6 +532,34 @@ class MainActivity : ComponentActivity() {
                         Spacer(Modifier.height(5.dp)); Text(status, color = Ink, fontSize = 13.sp)
                     }
                     Text("SENDRO · مشاركة بسيطة، لا شيء أكثر.", modifier = Modifier.align(Alignment.CenterHorizontally), color = Color(0xFF87928C), fontSize = 11.sp)
+                }
+                if (showAppsDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showAppsDialog = false },
+                        title = { Text("اختر تطبيقاً لمشاركته") },
+                        text = {
+                            if (installedApps.isEmpty()) Text("لم يتم العثور على تطبيقات قابلة للمشاركة.")
+                            else LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                                items(installedApps, key = { it.packageName }) { app ->
+                                    TextButton(onClick = {
+                                        showAppsDialog = false
+                                        scope.launch {
+                                            try {
+                                                val apk = withContext(Dispatchers.IO) { exportInstalledApp(app) }
+                                                selectedFiles = selectedFiles + apk
+                                                status = "تم تجهيز التطبيق: " + app.loadLabel(packageManager)
+                                            } catch (e: Exception) {
+                                                status = "تعذّر تصدير التطبيق: \${e.localizedMessage}"
+                                            }
+                                        }
+                                    }, modifier = Modifier.fillMaxWidth()) {
+                                        Text(app.loadLabel(packageManager).toString(), color = Ink)
+                                    }
+                                }
+                            }
+                        },
+                        confirmButton = { TextButton(onClick = { showAppsDialog = false }) { Text("إغلاق") } }
+                    )
                 }
                 if (showNotificationPrompt) {
                     AlertDialog(
