@@ -36,6 +36,28 @@ class IncomingPayloadTest {
         }
     }
 
+    @Test fun acceptsEmptyFileWithEmptyContentDigest() {
+        val output = ByteArrayOutputStream()
+        copyAndVerifyIncomingPayload(
+            DataInputStream(ByteArrayInputStream(byteArrayOf())),
+            output,
+            0L,
+            sha256(byteArrayOf())
+        )
+        assertArrayEquals(byteArrayOf(), output.toByteArray())
+    }
+
+    @Test fun rejectsNegativeDeclaredSize() {
+        assertThrows(IOException::class.java) {
+            copyAndVerifyIncomingPayload(
+                DataInputStream(ByteArrayInputStream(byteArrayOf())),
+                ByteArrayOutputStream(),
+                -1L,
+                sha256(byteArrayOf())
+            )
+        }
+    }
+
     @Test fun rejectsDigestWithWrongLength() {
         assertThrows(IOException::class.java) {
             copyAndVerifyIncomingPayload(DataInputStream(ByteArrayInputStream(byteArrayOf())), ByteArrayOutputStream(), 0L, byteArrayOf(1, 2))
