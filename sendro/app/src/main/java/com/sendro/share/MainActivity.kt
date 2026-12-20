@@ -101,6 +101,7 @@ class MainActivity : ComponentActivity() {
     private val discoveredPeers = linkedMapOf<String, String>()
     private var incomingRequest by mutableStateOf<IncomingTransferRequest?>(null)
     private var transferHistory by mutableStateOf<List<TransferHistoryEntry>>(emptyList())
+    private var showClearHistoryDialog by mutableStateOf(false)
 
     private fun awaitIncomingApproval(name: String, size: Long): Boolean {
         val latch = CountDownLatch(1)
@@ -159,6 +160,13 @@ class MainActivity : ComponentActivity() {
             getSharedPreferences("sendro_local_history", MODE_PRIVATE)
                 .edit().putString("entries", json.toString()).apply()
         }
+    }
+
+    private fun clearTransferHistory() {
+        transferHistory = emptyList()
+        getSharedPreferences("sendro_local_history", MODE_PRIVATE)
+            .edit().remove("entries").apply()
+        showClearHistoryDialog = false
     }
 
     private fun cancelActiveTransfer() {
@@ -778,7 +786,18 @@ class MainActivity : ComponentActivity() {
                         Spacer(Modifier.height(5.dp)); Text(status, color = Ink, fontSize = 13.sp)
                     }
                     CardBlock {
-                        Text("سجل النقل", color = Green, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("سجل النقل", color = Green, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            if (transferHistory.isNotEmpty()) {
+                                TextButton(onClick = { showClearHistoryDialog = true }) {
+                                    Text("مسح السجل", color = Color(0xFFB04438), fontSize = 12.sp)
+                                }
+                            }
+                        }
                         if (transferHistory.isEmpty()) {
                             Text("ستظهر هنا الملفات التي اكتمل نقلها.", color = Color.Gray, fontSize = 12.sp)
                         } else {
@@ -798,6 +817,23 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     Text("SENDRO · مشاركة بسيطة، لا شيء أكثر.", modifier = Modifier.align(Alignment.CenterHorizontally), color = Color(0xFF87928C), fontSize = 11.sp)
+                }
+                if (showClearHistoryDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showClearHistoryDialog = false },
+                        title = { Text("مسح سجل النقل؟") },
+                        text = { Text("سيتم حذف سجل العمليات المحفوظ على هذا الهاتف فقط. لن يؤثر ذلك على الملفات التي تم نقلها.") },
+                        confirmButton = {
+                            TextButton(onClick = { clearTransferHistory() }) {
+                                Text("مسح السجل", color = Color(0xFFB04438))
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showClearHistoryDialog = false }) {
+                                Text("إلغاء")
+                            }
+                        }
+                    )
                 }
                 incomingRequest?.let { request ->
                     AlertDialog(
