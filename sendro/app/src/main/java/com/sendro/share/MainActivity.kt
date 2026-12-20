@@ -80,6 +80,13 @@ private data class IncomingTransferRequest(
     val respond: (Boolean) -> Unit
 )
 
+private data class TransferHistoryEntry(
+    val direction: String,
+    val name: String,
+    val sizeBytes: Long,
+    val timestamp: Long
+)
+
 class MainActivity : ComponentActivity() {
     @Volatile private var activeWifiSocket: Socket? = null
     @Volatile private var activeBluetoothSocket: BluetoothSocket? = null
@@ -93,6 +100,7 @@ class MainActivity : ComponentActivity() {
     private var nsdDiscovery: NsdManager.DiscoveryListener? = null
     private val discoveredPeers = linkedMapOf<String, String>()
     private var incomingRequest by mutableStateOf<IncomingTransferRequest?>(null)
+    private var transferHistory by mutableStateOf<List<TransferHistoryEntry>>(emptyList())
 
     private fun awaitIncomingApproval(name: String, size: Long): Boolean {
         val latch = CountDownLatch(1)
@@ -113,7 +121,44 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         createNotificationChannel()
+        transferHistory = loadTransferHistory()
         setContent { SendroScreen() }
+    }
+
+    private fun loadTransferHistory(): List<TransferHistoryEntry> {
+        return try {
+            val stored = getSharedPreferences("sendro_local_history", MODE_PRIVATE)
+                .getString("entries", "[]") ?: "[]"
+            val json = org.json.JSONArray(stored)
+            (0 until minOf(json.length(), 30)).mapNotNull { index ->
+                val item = json.optJSONObject(index) ?: return@mapNotNull null
+                TransferHistoryEntry(
+                    direction = item.optString("direction"),
+                    name = item.optString("name"),
+                    sizeBytes = item.optLong("sizeBytes", 0L),
+                    timestamp = item.optLong("timestamp", 0L)
+                )
+            }
+        } catch (_: Exception) { emptyList() }
+    }
+
+    private fun recordTransfer(direction: String, name: String, sizeBytes: Long) {
+        runOnUiThread {
+            val updated = (listOf(TransferHistoryEntry(direction, name, sizeBytes, System.currentTimeMillis())) +
+                transferHistory).take(30)
+            transferHistory = updated
+            val json = org.json.JSONArray()
+            updated.forEach { entry ->
+                json.put(org.json.JSONObject().apply {
+                    put("direction", entry.direction)
+                    put("name", entry.name)
+                    put("sizeBytes", entry.sizeBytes)
+                    put("timestamp", entry.timestamp)
+                })
+            }
+            getSharedPreferences("sendro_local_history", MODE_PRIVATE)
+                .edit().putString("entries", json.toString()).apply()
+        }
     }
 
     private fun cancelActiveTransfer() {
@@ -283,6 +328,7 @@ class MainActivity : ComponentActivity() {
             DataOutputStream(it.getOutputStream()).apply { writeByte(1); flush() }
             try {
                 val savedName = saveIncoming(name, size, input)
+                recordTransfer("استقبال", savedName, size)
                 DataOutputStream(it.getOutputStream()).apply { writeByte(1); flush() }
                 return savedName
             } catch (e: Exception) {
@@ -406,6 +452,7 @@ class MainActivity : ComponentActivity() {
                         DataOutputStream(client.outputStream).apply { writeByte(1); flush() }
                         try {
                             val savedName = saveIncoming(name, size, input)
+                            recordTransfer("استقبال", savedName, size)
                             DataOutputStream(client.outputStream).apply { writeByte(1); flush() }
                             onStatus("Received: $savedName")
                         } catch (e: Exception) {
@@ -632,6 +679,7 @@ class MainActivity : ComponentActivity() {
                                                             transferSpeedText = android.text.format.Formatter.formatFileSize(this@MainActivity, speed) + "/s"
                                                         }
                                                     }
+                                                    recordTransfer("إرسال", file.name, file.length())
                                                 }
                                             } finally { activeWifiSocket = null }
                                         }
@@ -682,6 +730,7 @@ class MainActivity : ComponentActivity() {
                                                                         transferSpeedText = android.text.format.Formatter.formatFileSize(this@MainActivity, speed) + "/s"
                                                                     }
                                                                 }
+                                                                recordTransfer("إرسال", file.name, file.length())
                                                             }
                                                         } finally { activeBluetoothSocket = null }
                                                     }
@@ -727,6 +776,26 @@ class MainActivity : ComponentActivity() {
                         if (isTransferring) OutlinedButton(onClick = { cancelActiveTransfer(); status = "Cancelling transfer..." }, modifier = Modifier.fillMaxWidth()) { Text("إلغاء النقل") }
                         Text("الحالة", color = Green, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                         Spacer(Modifier.height(5.dp)); Text(status, color = Ink, fontSize = 13.sp)
+                    }
+                    CardBlock {
+                        Text("سجل النقل", color = Green, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        if (transferHistory.isEmpty()) {
+                            Text("ستظهر هنا الملفات التي اكتمل نقلها.", color = Color.Gray, fontSize = 12.sp)
+                        } else {
+                            LazyColumn(Modifier.heightIn(max = 150.dp)) {
+                                items(transferHistory) { entry ->
+                                    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                        Text("${entry.direction}: ${entry.name}", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            android.text.format.Formatter.formatFileSize(this@MainActivity, entry.sizeBytes) +
+                                                " · " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(entry.timestamp)),
+                                            color = Color.Gray,
+                                            fontSize = 10.sp
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                     Text("SENDRO · مشاركة بسيطة، لا شيء أكثر.", modifier = Modifier.align(Alignment.CenterHorizontally), color = Color(0xFF87928C), fontSize = 11.sp)
                 }
