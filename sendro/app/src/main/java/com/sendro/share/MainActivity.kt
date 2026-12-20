@@ -920,7 +920,12 @@ class MainActivity : ComponentActivity() {
                         receiveQr?.let { qr ->
                             Image(bitmap = qr.asImageBitmap(), contentDescription = "رمز اتصال SENDRO", modifier = Modifier.fillMaxWidth().height(220.dp), contentScale = ContentScale.Fit)
                         }
-                        Text("امسح الرمز من جهاز الإرسال لإدخال عنوان هذا الهاتف تلقائياً.", color = Color.Gray, fontSize = 12.sp)
+                        Text(
+                            if (receiverIsRunning) "الاستقبال نشط. امسح الرمز من جهاز الإرسال لإدخال عنوان هذا الهاتف تلقائياً."
+                            else "شغّل الاستقبال أولاً. الرمز يعرض عنوان الشبكة فقط ولا يثبت هوية الجهاز.",
+                            color = if (receiverIsRunning) Green else Color.Gray,
+                            fontSize = 12.sp
+                        )
                         OutlinedButton(onClick = {
                             val address = "${localIp()}:$WIFI_PORT"
                             (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("SENDRO address", address))
