@@ -1,0 +1,401 @@
+package com.sendro.share
+
+import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothServerSocket
+import android.bluetooth.BluetoothSocket
+import android.content.ContentValues
+import android.content.ClipboardManager
+import android.content.ClipData
+import android.content.pm.PackageManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.provider.MediaStore
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.IOException
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.UUID
+
+private val Forest = Color(0xFF123B32)
+private val Green = Color(0xFF1D6B57)
+private val Gold = Color(0xFFC6A96B)
+private val Canvas = Color(0xFFF5F7F4)
+private val Ink = Color(0xFF17231F)
+private const val WIFI_PORT = 43821
+private const val SERVICE_NAME = "SENDRO"
+private const val NOTIFICATION_CHANNEL_ID = "sendro_transfers"
+private const val NOTIFICATION_ID = 4101
+private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+
+class MainActivity : ComponentActivity() {
+    private var wifiServer: ServerSocket? = null
+    private var bluetoothServer: BluetoothServerSocket? = null
+    private val adapter: BluetoothAdapter? get() = BluetoothAdapter.getDefaultAdapter()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        createNotificationChannel()
+        setContent { SendroScreen() }
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                NOTIFICATION_CHANNEL_ID,
+                "إشعارات النقل",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply { description = "إشعارات إرسال واستقبال الملفات عبر SENDRO" }
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+    }
+
+    private fun postTransferNotification(title: String, message: String) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val openApp = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_sendro)
+            .setContentTitle(title)
+            .setContentText(message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            .setContentIntent(openApp)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        try { NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification) }
+        catch (_: SecurityException) { /* Notifications are optional if permission is denied. */ }
+    }
+
+    private fun notifyForStatus(message: String) {
+        when {
+            message.startsWith("Received:") -> postTransferNotification("اكتمل الاستقبال", message.removePrefix("Received:").trim())
+            message.startsWith("Sent successfully:") || message.startsWith("Sent over Bluetooth:") ->
+                postTransferNotification("اكتمل الإرسال", message.substringAfter(":").trim())
+            message.contains("failed", ignoreCase = true) || message.contains("تعذّر", ignoreCase = true) ->
+                postTransferNotification("تعذّر نقل الملف", message)
+        }
+    }
+
+    private fun hasBluetoothConnect(): Boolean = Build.VERSION.SDK_INT < 31 ||
+        ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+
+    private fun localIp(): String {
+        return try {
+            val interfaces = java.net.NetworkInterface.getNetworkInterfaces()
+            while (interfaces.hasMoreElements()) {
+                val network = interfaces.nextElement()
+                if (!network.isUp || network.isLoopback) continue
+                val addresses = network.inetAddresses
+                while (addresses.hasMoreElements()) {
+                    val address = addresses.nextElement()
+                    if (address is java.net.Inet4Address && !address.isLoopbackAddress &&
+                        (network.name.startsWith("wlan") || network.name.startsWith("ap") || network.name.startsWith("swlan"))) {
+                        return address.hostAddress ?: "Connect to the same Wi-Fi network"
+                    }
+                }
+            }
+            "Connect to the same Wi-Fi network"
+        } catch (_: Exception) { "Connect to the same Wi-Fi network" }
+    }
+
+    private fun saveIncoming(name: String, size: Long, input: DataInputStream): String {
+        val safeName = sanitizeIncomingName(name)
+        val resolver = contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+            put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
+            if (Build.VERSION.SDK_INT >= 29) put(MediaStore.Downloads.RELATIVE_PATH, "Download/SENDRO")
+        }
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: throw IOException("Could not create destination file")
+        try {
+            resolver.openOutputStream(uri)?.use { out ->
+                val buffer = ByteArray(64 * 1024)
+                var remaining = size
+                while (remaining > 0) {
+                    val count = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                    if (count < 0) throw IOException("Transfer ended unexpectedly")
+                    out.write(buffer, 0, count)
+                    remaining -= count
+                }
+                out.flush()
+            } ?: throw IOException("Could not open destination")
+        } catch (e: Exception) {
+            resolver.delete(uri, null, null)
+            throw e
+        }
+        return safeName
+    }
+
+    private fun receiveFrom(socket: Socket): String {
+        socket.use {
+            val input = DataInputStream(BufferedInputStream(it.getInputStream()))
+            val nameLength = input.readInt()
+            if (nameLength !in 1..512) throw IOException("Invalid file name")
+            val nameBytes = ByteArray(nameLength); input.readFully(nameBytes)
+            val name = String(nameBytes, Charsets.UTF_8)
+            val size = input.readLong()
+            if (size < 0) throw IOException("Invalid file size")
+            return saveIncoming(name, size, input)
+        }
+    }
+
+    private fun startWifiReceiver(onStatus: (String) -> Unit) {
+        if (wifiServer != null) { onStatus("Wi-Fi receiver is already running"); return }
+        Thread {
+            try {
+                val server = ServerSocket(WIFI_PORT)
+                wifiServer = server
+                onStatus("Wi-Fi ready · ${localIp()}:$WIFI_PORT")
+                while (!server.isClosed) {
+                    val client = server.accept()
+                    try { onStatus("Received: ${receiveFrom(client)}") }
+                    catch (e: Exception) { onStatus("Receive failed: ${e.localizedMessage ?: "unknown error"}") }
+                }
+            } catch (e: Exception) { onStatus("Wi-Fi receiver stopped: ${e.localizedMessage ?: "error"}") }
+            finally { wifiServer = null }
+        }.start()
+    }
+
+    private fun startBluetoothReceiver(onStatus: (String) -> Unit) {
+        if (!hasBluetoothConnect()) { onStatus("Allow Bluetooth permission first"); return }
+        val bt = adapter ?: run { onStatus("Bluetooth is not available on this device"); return }
+        Thread {
+            try {
+                val server = bt.listenUsingRfcommWithServiceRecord(SERVICE_NAME, SPP_UUID)
+                bluetoothServer = server
+                onStatus("Bluetooth receiver is ready · pair devices in Android settings")
+                while (!server.isClosed) {
+                    val client = server.accept()
+                    try {
+                        val input = DataInputStream(BufferedInputStream(client.inputStream))
+                        val nameLength = input.readInt()
+                        if (nameLength !in 1..512) throw IOException("Invalid file name")
+                        val bytes = ByteArray(nameLength); input.readFully(bytes)
+                        val name = String(bytes, Charsets.UTF_8)
+                        val size = input.readLong()
+                        if (size < 0) throw IOException("Invalid file size")
+                        onStatus("Received: ${saveIncoming(name, size, input)}")
+                    } catch (e: Exception) { onStatus("Bluetooth receive failed: ${e.localizedMessage ?: "error"}") }
+                    finally { try { client.close() } catch (_: Exception) {} }
+                }
+            } catch (e: Exception) { onStatus("Bluetooth receiver stopped: ${e.localizedMessage ?: "error"}") }
+            finally { bluetoothServer = null }
+        }.start()
+    }
+
+    private fun sendFile(file: File, host: String, onStatus: (String) -> Unit) {
+        Thread {
+            try {
+                Socket().use { socket ->
+                    socket.connect(java.net.InetSocketAddress(host, WIFI_PORT), 8000)
+                    writeFile(file, DataOutputStream(BufferedOutputStream(socket.getOutputStream())))
+                }
+                onStatus("Sent successfully: ${file.name}")
+            } catch (e: Exception) { onStatus("Wi-Fi send failed: ${e.localizedMessage ?: "error"}") }
+        }.start()
+    }
+
+    private fun sendBluetooth(file: File, address: String, onStatus: (String) -> Unit) {
+        if (!hasBluetoothConnect()) { onStatus("Allow Bluetooth permission first"); return }
+        Thread {
+            var socket: BluetoothSocket? = null
+            try {
+                val device: BluetoothDevice = adapter!!.getRemoteDevice(address)
+                socket = device.createRfcommSocketToServiceRecord(SPP_UUID)
+                socket.connect()
+                writeFile(file, DataOutputStream(BufferedOutputStream(socket.outputStream)))
+                onStatus("Sent over Bluetooth: ${file.name}")
+            } catch (e: Exception) { onStatus("Bluetooth send failed: ${e.localizedMessage ?: "error"}") }
+            finally { try { socket?.close() } catch (_: Exception) {} }
+        }.start()
+    }
+
+    private fun writeFile(file: File, out: DataOutputStream) {
+        val name = file.name.toByteArray(Charsets.UTF_8)
+        out.writeInt(name.size); out.write(name); out.writeLong(file.length())
+        FileInputStream(file).use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) { val n = input.read(buffer); if (n < 0) break; out.write(buffer, 0, n) }
+        }
+        out.flush()
+    }
+
+    @Composable
+    private fun SendroScreen() {
+        var status by remember { mutableStateOf("Ready to share") }
+        var ip by remember { mutableStateOf("") }
+        var selectedFile by remember { mutableStateOf<File?>(null) }
+        var paired by remember { mutableStateOf<List<BluetoothDevice>>(emptyList()) }
+                var showDevices by remember { mutableStateOf(false) }
+        val scope = rememberCoroutineScope()
+        var showNotificationPrompt by remember {
+            mutableStateOf(Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(
+                this@MainActivity, Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED)
+        }
+        val notificationPermission = rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission()
+        ) { granted ->
+            status = if (granted) "تم تفعيل إشعارات النقل" else "يمكنك تفعيل الإشعارات لاحقاً من إعدادات الهاتف"
+        }
+        val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                scope.launch {
+                    try {
+                        val file = withContext(Dispatchers.IO) {
+                            val name = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                                if (c.moveToFirst()) c.getString(0) else "shared_file"
+                            } ?: "shared_file"
+                            val temp = File(cacheDir, name.replace("/", "_"))
+                            contentResolver.openInputStream(uri)?.use { input -> temp.outputStream().use { input.copyTo(it) } }
+                                ?: throw IOException("Cannot read selected file")
+                            temp
+                        }
+                        selectedFile = file; status = "Selected: ${file.name}"
+                    } catch (e: Exception) { status = "Could not open file: ${e.localizedMessage}" }
+                }
+            }
+        }
+        val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+            if (result.values.all { it }) status = "Bluetooth permission granted" else status = "Bluetooth permission is required for Bluetooth transfers"
+        }
+
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        MaterialTheme(colorScheme = lightColorScheme(primary = Forest, secondary = Green, background = Canvas, surface = Color.White)) {
+            Surface(modifier = Modifier.fillMaxSize(), color = Canvas) {
+                Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(48.dp).background(Forest, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
+                            Text("➤", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column { Text("SENDRO", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Forest, letterSpacing = 1.5.sp); Text("سريع. مباشر. خاص.", color = Color(0xFF66756E), fontSize = 12.sp) }
+                        Spacer(Modifier.weight(1f))
+                        Text("بدون إنترنت", color = Green, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Column(Modifier.fillMaxWidth().background(Forest, RoundedCornerShape(24.dp)).padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("أرسل ملفاتك مباشرة", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                        Text("بلا حسابات، بلا سحابة، بلا إعلانات.", color = Color(0xFFD1E1D9), fontSize = 13.sp)
+                        Text("ملفاتك تنتقل مباشرة بين أجهزتك.", color = Gold, fontSize = 12.sp)
+                    }
+                    Text("إرسال ملف", color = Green, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                    CardBlock {
+                        Button(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(15.dp)) { Text(if (selectedFile == null) "اختر ملفاً" else "تغيير الملف") }
+                        selectedFile?.let { Text("${it.name} · ${android.text.format.Formatter.formatFileSize(this@MainActivity, it.length())}", color = Ink, fontSize = 12.sp) }
+                        OutlinedTextField(value = ip, onValueChange = { ip = it }, modifier = Modifier.fillMaxWidth(), label = { Text("عنوان IP لجهاز الاستقبال") }, placeholder = { Text("192.168.1.20") }, singleLine = true, shape = RoundedCornerShape(14.dp))
+                        Button(onClick = { val f = selectedFile; if (f == null || ip.isBlank()) status = "Choose a file and enter the receiver IP" else sendFile(f, ip.trim()) { message -> runOnUiThread { status = message; notifyForStatus(message) } } }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) { Text("إرسال عبر Wi-Fi") }
+                        OutlinedButton(onClick = {
+                            if (!hasBluetoothConnect()) permissions.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT))
+                            else {
+                                try { paired = adapter?.bondedDevices?.toList() ?: emptyList(); showDevices = true }
+                                catch (e: Exception) { status = "تعذّر قراءة الأجهزة المقترنة: ${e.localizedMessage}" }
+                            }
+                        }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) { Text("اختيار جهاز Bluetooth مقترن") }
+                        if (showDevices) {
+                            Text("الأجهزة المقترنة", color = Green, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            if (paired.isEmpty()) Text("لا توجد أجهزة مقترنة. قم بإقران الأجهزة من إعدادات Bluetooth أولاً.", color = Color.Gray, fontSize = 12.sp)
+                            LazyColumn(Modifier.heightIn(max = 150.dp)) {
+                                items(paired) { device ->
+                                    val label = try { device.name ?: device.address } catch (_: Exception) { device.address }
+                                    TextButton(onClick = { val f = selectedFile; if (f == null) status = "اختر ملفاً أولاً" else sendBluetooth(f, device.address) { message -> runOnUiThread { status = message; notifyForStatus(message) } } }) {
+                                        Text("$label · ${device.address}", color = Ink)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Text("استقبال الملفات", color = Green, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                    CardBlock {
+                        Text("استقبال عبر Wi-Fi", fontWeight = FontWeight.Bold, color = Ink)
+                        Text("١. شغّل الاستقبال على هذا الهاتف. ٢. انسخ العنوان وأرسله إلى الجهاز الآخر.", color = Color.Gray, fontSize = 12.sp)
+                        Text("${localIp()}:$WIFI_PORT", color = Forest, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        OutlinedButton(onClick = {
+                            val address = "${localIp()}:$WIFI_PORT"
+                            (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("SENDRO address", address))
+                            status = "تم نسخ عنوان الاستقبال"
+                        }, modifier = Modifier.fillMaxWidth().height(44.dp), shape = RoundedCornerShape(14.dp)) { Text("نسخ عنوان الاستقبال") }
+                        Button(onClick = { startWifiReceiver { message -> runOnUiThread { status = message; notifyForStatus(message) } } }, modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(14.dp)) { Text("تشغيل استقبال Wi-Fi") }
+                        OutlinedButton(onClick = {
+                            if (!hasBluetoothConnect()) permissions.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT))
+                            else startBluetoothReceiver { message -> runOnUiThread { status = message; notifyForStatus(message) } }
+                        }, modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(14.dp)) { Text("تشغيل استقبال Bluetooth") }
+                    }
+                    Column(Modifier.fillMaxWidth().weight(1f, fill = false).background(Color.White, RoundedCornerShape(16.dp)).padding(14.dp)) {
+                        Text("الحالة", color = Green, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                        Spacer(Modifier.height(5.dp)); Text(status, color = Ink, fontSize = 13.sp)
+                    }
+                    Text("SENDRO · مشاركة بسيطة، لا شيء أكثر.", modifier = Modifier.align(Alignment.CenterHorizontally), color = Color(0xFF87928C), fontSize = 11.sp)
+                }
+                if (showNotificationPrompt) {
+                    AlertDialog(
+                        onDismissRequest = { showNotificationPrompt = false },
+                        title = { Text("فعّل إشعارات SENDRO") },
+                        text = { Text("سنرسل لك تنبيهاً عند اكتمال إرسال الملفات أو استقبالها، أو عند حدوث مشكلة. لن نرسل إعلانات.") },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                showNotificationPrompt = false
+                                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }) { Text("تفعيل الإشعارات") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showNotificationPrompt = false }) { Text("ليس الآن") }
+                        }
+                    )
+                }
+            }
+        }
+        }
+    }
+
+    @Composable
+    private fun CardBlock(content: @Composable ColumnScope.() -> Unit) {
+        Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(20.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+    }
+
+    override fun onDestroy() {
+        try { wifiServer?.close() } catch (_: Exception) {}
+        try { bluetoothServer?.close() } catch (_: Exception) {}
+        super.onDestroy()
+    }
+}

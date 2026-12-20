@@ -1,0 +1,78 @@
+# SENDRO
+
+**Fast. Direct. Private.** An Android-first, offline file transfer app. No accounts, cloud backend, analytics SDK, or advertisements.
+
+## Current MVP
+
+- Android application written in Kotlin with Jetpack Compose.
+- Local Wi-Fi transfer over TCP (both devices must be on the same reachable network).
+- Bluetooth Classic RFCOMM transfer to an already-paired device.
+- Receives files into `Downloads/SENDRO` using Android MediaStore.
+- File selection through Android's Storage Access Framework.
+- Optional Android notifications for completed and failed transfers, with a first-run permission explanation (Android 13+). No promotional notifications.
+- One-tap copy for the Wi-Fi receiver address.
+- Arabic-ready layout foundation (`supportsRtl` enabled); Arabic-first RTL screen is included; a full language switcher is not yet included.
+
+## Requirements
+
+- Android Studio with Android SDK Platform 35.
+- JDK 17.
+- Gradle 8.9.
+- Android 10 (API 29) or newer.
+
+## Build
+
+Open the project in Android Studio with JDK 17 and Android SDK 35, or use a machine with Gradle 8.9 installed. This source snapshot does not include the Gradle wrapper JAR.
+
+```bash
+gradle testDebugUnitTest
+gradle assembleDebug
+gradle assembleRelease
+```
+
+The APK is generated at `app/build/outputs/apk/<buildType>/app-<buildType>.apk`.
+
+## Wi-Fi transfer
+
+1. Connect both Android devices to the same local Wi-Fi network.
+2. On the receiving device, tap **Start Wi-Fi receiver**.
+3. Share the displayed IP address and port `43821` with the sender.
+4. Select a file on the sender, enter the receiver IP, and tap **Send over Wi-Fi**.
+
+Some guest Wi-Fi networks enable client isolation; those networks block device-to-device connections. Use a private local network instead.
+
+## Bluetooth transfer
+
+1. Pair the two devices in Android Bluetooth settings.
+2. On the receiving device, tap **Start Bluetooth receiver**.
+3. On the sending device, choose the paired receiver from the Bluetooth device list.
+4. Select a file and send it.
+
+Bluetooth support depends on Android device policy and Bluetooth Classic availability. This MVP uses RFCOMM/SPP and does not yet provide automatic Bluetooth discovery or Wi-Fi Direct negotiation.
+
+## Notifications
+
+SENDRO creates a local notification channel for transfer results. On Android 13 and newer, the app explains why notifications are useful and asks for notification permission. If permission is denied, transfers still work and their status remains visible inside the app. Notifications are only used for completed or failed transfers; SENDRO does not send advertisements or remote notifications.
+
+## GitHub Actions
+
+`.github/workflows/build-apk.yml` runs unit tests, builds a release APK, uploads it as an artifact, and publishes it to a rolling GitHub Release on pushes to `main` and manual workflow runs.
+
+The initial workflow signs the release APK with the debug signing key so CI can produce an installable test build. Before public distribution, configure a private keystore using GitHub Actions secrets and replace the debug signing configuration.
+
+## Security and limitations
+
+- Only accept transfers from devices you trust. The initial protocol has no pairing PIN, sender authentication, or end-to-end encryption.
+- The receiving server runs while the app process is alive; do not force-stop the app during a transfer.
+- The current MVP does not implement transfer resume, checksums, background transfer service, Wi-Fi Direct, QR pairing, or desktop support. Notifications do not keep a transfer alive after Android terminates the app process.
+- Transfer protocol is a simple length-prefixed stream intended for this MVP and should be upgraded with authentication and integrity checks before production use.
+
+## Design tokens
+
+- Primary: `#123B32`
+- Secondary: `#1D6B57`
+- Accent: `#C6A96B`
+- Surface: `#FFFFFF`
+- Background: `#F5F7F4`
+- Text: `#17231F`
+- Typography: Android system sans; Arabic font integration is planned for the localization pass.
