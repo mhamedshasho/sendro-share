@@ -531,7 +531,28 @@ class MainActivity : ComponentActivity() {
                     Text("إرسال ملف", color = Green, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
                     CardBlock {
                         Button(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(15.dp)) { Text(if (selectedFiles.isEmpty()) "اختر ملفات" else "إضافة ملفات") }
-                        if (selectedFiles.isNotEmpty()) Text("${selectedFiles.size} ملف/ملفات محددة", color = Ink, fontSize = 12.sp)
+                        if (selectedFiles.isNotEmpty()) {
+                            Text("${selectedFiles.size} ملف/ملفات محددة", color = Ink, fontSize = 12.sp)
+                            TextButton(
+                                enabled = !isTransferring,
+                                onClick = {
+                                    val cacheRoot = cacheDir.canonicalPath + File.separator
+                                    val temporaryFiles = selectedFiles.toList()
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) {
+                                            temporaryFiles.forEach { file ->
+                                                try {
+                                                    if (file.canonicalPath.startsWith(cacheRoot)) file.delete()
+                                                } catch (_: Exception) { }
+                                            }
+                                        }
+                                        selectedFiles = emptyList()
+                                        status = "تمت إزالة الملفات المؤقتة من قائمة الإرسال"
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("إزالة الملفات المحددة وتحرير المساحة") }
+                        }
                         OutlinedButton(onClick = {
                             try {
                                 installedApps = packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
