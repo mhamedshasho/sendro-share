@@ -6,6 +6,7 @@ on:
     paths:
       - "sendro/**"
       - ".github/workflows/build-apk.yml"
+      - "RELEASE_NOTES.md"
   workflow_dispatch:
 
 permissions:
@@ -61,7 +62,17 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish rolling GitHub release
+      - name: Publish versioned GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.${{ github.run_number }}
+          name: SENDRO v0.1.${{ github.run_number }} — Android Preview
+          prerelease: true
+          make_latest: false
+          files: sendro/app/build/outputs/apk/release/app-release.apk
+          body_path: RELEASE_NOTES.md
+
+      - name: Update rolling latest release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: sendro-latest
@@ -70,7 +81,4 @@ jobs:
           make_latest: false
           overwrite_files: true
           files: sendro/app/build/outputs/apk/release/app-release.apk
-          body: |
-            Automated SENDRO Android test build.
-            Built from commit ${{ github.sha }}.
-            This APK uses the debug signing key and is intended for testing.
+          body_path: RELEASE_NOTES.md
