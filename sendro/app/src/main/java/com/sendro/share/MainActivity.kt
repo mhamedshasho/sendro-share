@@ -338,7 +338,6 @@ class MainActivity : ComponentActivity() {
                 onStatus("Wi-Fi ready · " + localIp() + ":" + WIFI_PORT + " · SENDRO discovery active")
                 while (true) {
                     val client = server.accept()
-                    client.soTimeout = 65_000
                     try { onStatus("Received: ${receiveFrom(client)}") }
                     catch (e: Exception) { onStatus("Receive failed: ${e.localizedMessage ?: "unknown error"}") }
                 }
@@ -357,7 +356,6 @@ class MainActivity : ComponentActivity() {
                 onStatus("Bluetooth receiver is ready · pair devices in Android settings")
                 while (true) {
                     val client = server.accept()
-                    client.soTimeout = 65_000
                     try {
                         val input = DataInputStream(BufferedInputStream(client.inputStream))
                         val nameLength = input.readInt()
@@ -392,8 +390,7 @@ class MainActivity : ComponentActivity() {
             try {
                 Socket().use { socket ->
                     socket.connect(java.net.InetSocketAddress(host, WIFI_PORT), 8000)
-                    socket.soTimeout = 65_000
-                    writeFile(file, DataOutputStream(BufferedOutputStream(socket.getOutputStream())), DataInputStream(BufferedInputStream(socket.getInputStream())))
+                                        writeFile(file, DataOutputStream(BufferedOutputStream(socket.getOutputStream())), DataInputStream(BufferedInputStream(socket.getInputStream())))
                 }
                 onStatus("Sent successfully: ${file.name}")
             } catch (e: Exception) { onStatus("Wi-Fi send failed: ${e.localizedMessage ?: "error"}") }
@@ -408,8 +405,7 @@ class MainActivity : ComponentActivity() {
                 val device: BluetoothDevice = adapter!!.getRemoteDevice(address)
                 socket = device.createRfcommSocketToServiceRecord(SPP_UUID)
                 socket.connect()
-                socket.soTimeout = 65_000
-                writeFile(file, DataOutputStream(BufferedOutputStream(socket.outputStream)), DataInputStream(BufferedInputStream(socket.inputStream)))
+                                writeFile(file, DataOutputStream(BufferedOutputStream(socket.outputStream)), DataInputStream(BufferedInputStream(socket.inputStream)))
                 onStatus("Sent over Bluetooth: ${file.name}")
             } catch (e: Exception) { onStatus("Bluetooth send failed: ${e.localizedMessage ?: "error"}") }
             finally { try { socket?.close() } catch (_: Exception) {} }
