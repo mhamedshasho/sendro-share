@@ -39,6 +39,21 @@ class TransferProtocolTest {
         }
     }
 
+    @Test fun acceptsFileNameAtMaximumProtocolLength() {
+        val maximumName = "a".repeat(512)
+        val parsed = readIncomingTransferHeader(header(maximumName.toByteArray(Charsets.UTF_8)))
+        assertEquals(maximumName, parsed.name)
+    }
+
+    @Test fun rejectsNegativeFileNameLength() {
+        val bytes = ByteArrayOutputStream().also { buffer ->
+            DataOutputStream(buffer).writeInt(-1)
+        }.toByteArray()
+        assertThrows(IOException::class.java) {
+            readIncomingTransferHeader(DataInputStream(ByteArrayInputStream(bytes)))
+        }
+    }
+
     @Test fun rejectsTruncatedFileName() {
         val bytes = byteArrayOf(0, 0, 0, 3, 65, 66)
         assertThrows(IOException::class.java) {
