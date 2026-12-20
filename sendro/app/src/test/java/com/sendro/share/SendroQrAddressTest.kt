@@ -12,6 +12,17 @@ class SendroQrAddressTest {
         assertEquals("169.254.4.2", SendroQrAddress.parse("sendro://connect?host=169.254.4.2&port=43821"))
     }
 
+    @Test fun rejectsUnexpectedUriComponents() {
+        assertNull(SendroQrAddress.parse("sendro://connect/path?host=192.168.1.2&port=43821"))
+        assertNull(SendroQrAddress.parse("sendro://user@connect?host=192.168.1.2&port=43821"))
+        assertNull(SendroQrAddress.parse("sendro://connect:1234?host=192.168.1.2&port=43821"))
+        assertNull(SendroQrAddress.parse("sendro://connect?host=192.168.1.2&port=43821#fragment"))
+        assertNull(SendroQrAddress.parse("sendro://connect?host=&port=43821"))
+        assertNull(SendroQrAddress.parse("sendro://connect?host=192.168.1.2"))
+        assertNull(SendroQrAddress.parse("sendro://connect?host=192.168.1.2&port="))
+        assertNull(SendroQrAddress.parse("sendro://connect?host=192.168.1.2&&port=43821"))
+    }
+
     @Test fun rejectsExternalOrMalformedAddresses() {
         assertNull(SendroQrAddress.parse("sendro://connect?host=8.8.8.8&port=43821"))
         assertNull(SendroQrAddress.parse("sendro://connect?host=192.168.1.2&port=80"))
