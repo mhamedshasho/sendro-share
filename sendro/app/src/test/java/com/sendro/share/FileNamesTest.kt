@@ -16,6 +16,17 @@ class FileNamesTest {
         assertEquals("photo.jpg", sanitizeIncomingName("C:\\Users\\Public\\photo.jpg"))
     }
 
+    @Test fun makesWindowsReservedDeviceNamesPortable() {
+        assertEquals("_CON.txt", sanitizeIncomingName("CON.txt"))
+        assertEquals("_Lpt1.log", sanitizeIncomingName("Lpt1.log"))
+        assertEquals("normal.txt", sanitizeIncomingName("normal.txt"))
+    }
+
+    @Test fun removesAmbiguousTrailingDotsAndSpaces() {
+        assertEquals("report", sanitizeIncomingName("report... "))
+        assertEquals("received_file", sanitizeIncomingName("... "))
+    }
+
     @Test fun encodesUnicodeFileNamesAsUtf8() {
         assertEquals("ملف.txt", String(encodeTransferFileName("ملف.txt"), Charsets.UTF_8))
     }
