@@ -526,6 +526,16 @@ class MainActivity : ComponentActivity() {
         val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
             if (result.values.all { it }) status = "Bluetooth permission granted" else status = "Bluetooth permission is required for Bluetooth transfers"
         }
+        LaunchedEffect(activeTab) {
+            if (activeTab == "send" && !isDiscovering && nearbyPeers.isEmpty()) {
+                isDiscovering = true
+                if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.NEARBY_WIFI_DEVICES) != PackageManager.PERMISSION_GRANTED) {
+                    nearbyWifiPermission.launch(Manifest.permission.NEARBY_WIFI_DEVICES)
+                } else {
+                    discoverNearby { peers -> runOnUiThread { nearbyPeers = peers } }
+                }
+            }
+        }
 
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         MaterialTheme(colorScheme = lightColorScheme(primary = Forest, secondary = Green, background = Canvas, surface = Color.White)) {
@@ -1046,7 +1056,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun CardBlock(content: @Composable ColumnScope.() -> Unit) {
-        Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(20.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(20.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
     }
 
     override fun onStart() {
