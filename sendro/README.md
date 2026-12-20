@@ -8,7 +8,8 @@
 - Local Wi-Fi transfer over TCP (both devices must be on the same reachable network).
 - Nearby SENDRO receiver discovery over Android Network Service Discovery (NSD/mDNS) on the same Wi-Fi network.
 - Bluetooth Classic RFCOMM transfer to an already-paired device.
-- Receives files into `Downloads/SENDRO` using Android MediaStore.
+- Requires explicit receiver approval for each incoming file over Wi-Fi or Bluetooth; the prompt shows the filename and size, and unanswered requests expire after 60 seconds.
+- Receives approved files into `Downloads/SENDRO` using Android MediaStore.
 - Select and send multiple files in one batch through Android's Storage Access Framework.
 - Select a complete folder; SENDRO packages its directory tree into a ZIP archive before transfer.
 - APK files can be selected and shared like any other file.
@@ -41,6 +42,7 @@ The APK is generated at `app/build/outputs/apk/<buildType>/app-<buildType>.apk`.
 1. Connect both Android devices to the same local Wi-Fi network.
 2. On the receiving device, tap **Start Wi-Fi receiver**.
 3. Share the displayed IP address and port `43821` with the sender.
+4. Review the incoming filename and size on the receiving device, then accept or reject the transfer. Requests expire if unanswered for 60 seconds.
 4. On the sender, tap **Search for nearby SENDRO devices** and select a discovered receiver, or enter its IP manually.
 5. Select files or a folder archive and tap **Send over Wi-Fi**.
 
@@ -67,7 +69,8 @@ The initial workflow signs the release APK with the debug signing key so CI can 
 
 ## Security and limitations
 
-- Only accept transfers from devices you trust. The initial protocol has no pairing PIN, sender authentication, or end-to-end encryption.
+- Incoming-file approval lets the receiver reject unsolicited files, but it does not authenticate the sender or protect the connection from interception. Only receive files from devices you trust.
+- The initial protocol still has no pairing PIN, sender authentication, end-to-end encryption, or cryptographic integrity checks. The approval dialog is a consent feature, not a security boundary.
 - The receiving server runs while the app process is alive; do not force-stop the app during a transfer.
 - The current MVP does not implement transfer resume, checksums, a foreground background-transfer service, Wi-Fi Direct, QR pairing, desktop support. Installed-app export is limited to launchable non-system apps visible to the app; split packages are exported as a ZIP and may need a compatible installer on the receiving device. Nearby discovery uses NSD/mDNS and therefore requires both devices to be on the same local network with multicast discovery allowed; it is not a Wi-Fi Direct connection. To share an app, select its APK file if you already have it. Notifications do not keep a transfer alive after Android terminates the app process.
 - Transfer protocol is a simple length-prefixed stream intended for this MVP and should be upgraded with authentication and integrity checks before production use.
