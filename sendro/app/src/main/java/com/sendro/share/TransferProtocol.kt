@@ -24,3 +24,60 @@ internal fun readIncomingTransferHeader(input: DataInputStream): IncomingTransfe
     if (size < 0) throw IOException("Invalid file size")
     return IncomingTransferHeader(name, size)
 }
+
+internal class PairingTokenVault(
+    private val lifetimeMillis: Long = DEFAULT_LIFETIME_MILLIS,
+    private val nowMillis: () -> Long = System::currentTimeMillis,
+    private val secureRandom: java.security.SecureRandom = java.security.SecureRandom()
+) {
+    private var activeSecret: ByteArray? = null
+    private var expiresAtMillis: Long = 0L
+
+    init {
+        require(lifetimeMillis in 1L..DEFAULT_LIFETIME_MILLIS) {
+            "Pairing token lifetime must be between 1 ms and 2 minutes"
+        }
+    }
+
+    /** Issues a new 256-bit, URL-safe token and invalidates any previous token. */
+    @Synchronized
+    fun issue(): String {
+        val secret = ByteArray(TOKEN_BYTES)
+        secureRandom.nextBytes(secret)
+        activeSecret = secret
+        expiresAtMillis = nowMillis() + lifetimeMillis
+        return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(secret)
+    }
+
+    /** Accepts a token once, only before expiry. Invalid attempts do not consume it. */
+    @Synchronized
+    fun consume(candidate: String): Boolean {
+        val expected = activeSecret ?: return false
+        if (nowMillis() >= expiresAtMillis) {
+            clear()
+            return false
+        }
+        val supplied = try {
+            java.util.Base64.getUrlDecoder().decode(candidate)
+        } catch (_: IllegalArgumentException) {
+            return false
+        }
+        if (supplied.size != TOKEN_BYTES || !java.security.MessageDigest.isEqual(expected, supplied)) {
+            return false
+        }
+        clear()
+        return true
+    }
+
+    @Synchronized
+    fun clear() {
+        activeSecret?.fill(0)
+        activeSecret = null
+        expiresAtMillis = 0L
+    }
+
+    private companion object {
+        const val TOKEN_BYTES = 32
+        const val DEFAULT_LIFETIME_MILLIS = 120_000L
+    }
+}
