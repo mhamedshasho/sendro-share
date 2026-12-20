@@ -16,6 +16,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.StatFs
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.provider.MediaStore
@@ -211,6 +212,17 @@ class MainActivity : ComponentActivity() {
         return output
     }
 
+    private fun hasEnoughStorage(size: Long): Boolean {
+        if (size < 0) return false
+        return try {
+            val stats = StatFs(filesDir.absolutePath)
+            val safetyReserve = 32L * 1024L * 1024L
+            size <= (stats.availableBytes - safetyReserve).coerceAtLeast(0L)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun saveIncoming(name: String, size: Long, input: DataInputStream): String {
         val safeName = sanitizeIncomingName(name)
         val resolver = contentResolver
@@ -249,6 +261,7 @@ class MainActivity : ComponentActivity() {
 
     private fun receiveFrom(socket: Socket): String {
         socket.use {
+            it.soTimeout = 30_000
             val input = DataInputStream(BufferedInputStream(it.getInputStream()))
             val nameLength = input.readInt()
             if (nameLength !in 1..512) throw IOException("Invalid file name")
@@ -256,8 +269,13 @@ class MainActivity : ComponentActivity() {
             val name = String(nameBytes, Charsets.UTF_8)
             val size = input.readLong()
             if (size < 0) throw IOException("Invalid file size")
+            val response = DataOutputStream(it.getOutputStream())
+            if (!hasEnoughStorage(size)) {
+                response.apply { writeByte(2); flush() }
+                throw IOException("Not enough storage space for this file")
+            }
             if (!awaitIncomingApproval(name, size)) {
-                DataOutputStream(it.getOutputStream()).apply { writeByte(0); flush() }
+                response.apply { writeByte(0); flush() }
                 throw IOException("Receiver declined or approval timed out")
             }
             DataOutputStream(it.getOutputStream()).apply { writeByte(1); flush() }
@@ -364,8 +382,13 @@ class MainActivity : ComponentActivity() {
                         val name = String(bytes, Charsets.UTF_8)
                         val size = input.readLong()
                         if (size < 0) throw IOException("Invalid file size")
+                        val response = DataOutputStream(client.outputStream)
+                        if (!hasEnoughStorage(size)) {
+                            response.apply { writeByte(2); flush() }
+                            throw IOException("Not enough storage space for this file")
+                        }
                         if (!awaitIncomingApproval(name, size)) {
-                            DataOutputStream(client.outputStream).apply { writeByte(0); flush() }
+                            response.apply { writeByte(0); flush() }
                             throw IOException("Receiver declined or approval timed out")
                         }
                         DataOutputStream(client.outputStream).apply { writeByte(1); flush() }
@@ -425,7 +448,11 @@ class MainActivity : ComponentActivity() {
         val approval = try { response.readUnsignedByte() } catch (e: Exception) {
             throw IOException("Receiver did not respond to the transfer request", e)
         }
-        if (approval != 1) throw IOException("Receiver declined the transfer")
+        when (approval) {
+            1 -> Unit
+            2 -> throw IOException("Receiver does not have enough free storage")
+            else -> throw IOException("Receiver declined the transfer")
+        }
         val digest = MessageDigest.getInstance("SHA-256")
         FileInputStream(file).use { input ->
             val buffer = ByteArray(64 * 1024)
