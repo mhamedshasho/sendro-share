@@ -12,10 +12,20 @@ class FileNamesTest {
         assertEquals("ملف.txt", String(encodeTransferFileName("ملف.txt"), Charsets.UTF_8))
     }
 
+    @Test fun rejectsMalformedUtf8FileNames() {
+        org.junit.Assert.assertThrows(java.nio.charset.CharacterCodingException::class.java) {
+            decodeTransferFileName(byteArrayOf(0xC3.toByte(), 0x28))
+        }
+    }
+
     @Test fun rejectsFileNamesLongerThanProtocolLimit() {
         org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
             encodeTransferFileName("a".repeat(513))
         }
+    }
+
+    @Test fun decodesValidUtf8FileNames() {
+        assertEquals("تقرير-2026.pdf", decodeTransferFileName("تقرير-2026.pdf".toByteArray(Charsets.UTF_8)))
     }
 
     @Test fun rejectsEmptyFileNames() {
