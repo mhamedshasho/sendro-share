@@ -391,7 +391,7 @@ class MainActivity : ComponentActivity() {
                 val device: BluetoothDevice = adapter!!.getRemoteDevice(address)
                 socket = device.createRfcommSocketToServiceRecord(SPP_UUID)
                 socket.connect()
-                writeFile(file, DataOutputStream(BufferedOutputStream(socket.outputStream)))
+                writeFile(file, DataOutputStream(BufferedOutputStream(socket.outputStream)), DataInputStream(BufferedInputStream(socket.inputStream)))
                 onStatus("Sent over Bluetooth: ${file.name}")
             } catch (e: Exception) { onStatus("Bluetooth send failed: ${e.localizedMessage ?: "error"}") }
             finally { try { socket?.close() } catch (_: Exception) {} }
