@@ -84,10 +84,12 @@ private data class IncomingTransferRequest(
 
 class MainActivity : ComponentActivity() {
     private var receiverServiceStatus by mutableStateOf("")
+    private var receiverIsRunning by mutableStateOf(false)
     private val receiverStatusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: android.content.Context?, intent: Intent?) {
             val message = intent?.getStringExtra(ReceiverForegroundService.EXTRA_STATUS) ?: return
             receiverServiceStatus = message
+            receiverIsRunning = intent.getBooleanExtra(ReceiverForegroundService.EXTRA_RECEIVER_RUNNING, false)
         }
     }
     private var receiverStatusRegistered = false
@@ -820,21 +822,46 @@ class MainActivity : ComponentActivity() {
                     if (activeTab == "receive") {
                     Text("استقبال الملفات", color = Green, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     CardBlock {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                            Text("استقبال الملفات", fontWeight = FontWeight.Bold, color = Ink)
+                            Surface(
+                                color = if (receiverIsRunning) Color(0xFFE4F3EA) else Color(0xFFF0F2F0),
+                                shape = RoundedCornerShape(50)
+                            ) {
+                                Text(
+                                    if (receiverIsRunning) "نشط الآن" else "متوقف",
+                                    color = if (receiverIsRunning) Green else Color.Gray,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        Text("شغّل الاستقبال على هذا الهاتف، ثم استخدم العنوان أدناه على الجهاز المرسل.", color = Color.Gray, fontSize = 12.sp)
                         Text("استقبال عبر Wi-Fi", fontWeight = FontWeight.Bold, color = Ink)
-                        Text("١. شغّل الاستقبال على هذا الهاتف. ٢. انسخ العنوان وأرسله إلى الجهاز الآخر.", color = Color.Gray, fontSize = 12.sp)
                         Text("${localIp()}:$WIFI_PORT", color = Forest, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         OutlinedButton(onClick = {
                             val address = "${localIp()}:$WIFI_PORT"
                             (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("SENDRO address", address))
                             status = "تم نسخ عنوان الاستقبال"
                         }, modifier = Modifier.fillMaxWidth().height(44.dp), shape = RoundedCornerShape(14.dp)) { Text("نسخ عنوان الاستقبال") }
-                        Button(onClick = { if (!hasNotificationPermission()) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) else startWifiReceiver { message -> runOnUiThread { status = message; notifyForStatus(message) } } }, modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(14.dp)) { Text("تشغيل استقبال Wi-Fi") }
+                        Button(
+                            onClick = { if (!hasNotificationPermission()) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) else startWifiReceiver { message -> runOnUiThread { status = message; notifyForStatus(message) } },
+                            enabled = !receiverIsRunning,
+                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                            shape = RoundedCornerShape(14.dp)
+                        ) { Text(if (receiverIsRunning) "الاستقبال يعمل" else "تشغيل استقبال Wi-Fi") }
                         OutlinedButton(onClick = {
                             if (!hasNotificationPermission()) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                             else if (!hasBluetoothConnect()) permissions.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT))
                             else startBluetoothReceiver { message -> runOnUiThread { status = message; notifyForStatus(message) } }
-                        }, modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(14.dp)) { Text("تشغيل استقبال Bluetooth") }
-                        OutlinedButton(onClick = { stopReceiverService { message -> runOnUiThread { status = message } } }, modifier = Modifier.fillMaxWidth().height(44.dp), shape = RoundedCornerShape(14.dp)) { Text("إيقاف الاستقبال") }
+                        }, enabled = !receiverIsRunning, modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(14.dp)) { Text("تشغيل استقبال Bluetooth") }
+                        OutlinedButton(
+                            onClick = { stopReceiverService { message -> runOnUiThread { status = message } } },
+                            enabled = receiverIsRunning,
+                            modifier = Modifier.fillMaxWidth().height(44.dp),
+                            shape = RoundedCornerShape(14.dp)
+                        ) { Text("إيقاف الاستقبال") }
                     }
                     }
                     if (activeTab != "home") {
