@@ -460,6 +460,7 @@ class MainActivity : ComponentActivity() {
     private fun SendroScreen() {
         var activeTab by remember { mutableStateOf("home") }
         var status by remember { mutableStateOf("جاهز للمشاركة") }
+        val receiveQr = remember { createPairingQr() }
         val profilePrefs = remember { getSharedPreferences("sendro_profile", MODE_PRIVATE) }
         var profileName by remember { mutableStateOf(profilePrefs.getString("name", Build.MODEL ?: "جهازي") ?: "جهازي") }
         var editProfileName by remember { mutableStateOf(profileName) }
