@@ -17,6 +17,7 @@
 - APK files can be selected and shared like any other file.
 - Export launchable, non-system installed apps to APK files; apps using Android split APKs are exported as a ZIP containing the base and split APK parts.
 - Optional Android notifications for completed and failed transfers, with a first-run permission explanation (Android 13+). No promotional notifications.
+- Local transfer history (latest 30 successful items), stored only on the device; no cloud sync or account.
 - One-tap copy for the Wi-Fi receiver address.
 - Arabic-ready layout foundation (`supportsRtl` enabled); Arabic-first RTL screen is included; a full language switcher is not yet included.
 
@@ -75,6 +76,7 @@ The initial workflow signs the release APK with the debug signing key so CI can 
 - SHA-256 detects accidental corruption or modification during transfer, but the digest is sent alongside the file and is not keyed; it does not authenticate the sender or prevent a malicious sender from replacing both data and digest. There is no pairing PIN or end-to-end encryption yet. The approval dialog is a consent feature, not a security boundary.
 - The wire format includes a receiver approval response before payload transfer, a 32-byte SHA-256 digest, and a final receiver acknowledgement after the file is saved and verified. The sender reads exactly the file size announced in the header and reports an error if the source file becomes shorter during checksum calculation or transmission. Both devices must run a SENDRO version using the same transfer protocol; older builds are not wire-compatible.
 - The receiving server runs while the app process is alive; do not force-stop the app during a transfer.
+- The local history stores only completed transfers (filename, direction, size, and timestamp) in app-private preferences; it is not synced and is removed if app data is cleared.
 - The current MVP does not implement transfer resume, a foreground background-transfer service, Wi-Fi Direct, QR pairing, or desktop support. Wi-Fi sockets use a 30-second idle/read timeout; Bluetooth RFCOMM timeout behavior depends on the Android Bluetooth stack. Installed-app export is limited to launchable non-system apps visible to the app; split packages are exported as a ZIP and may need a compatible installer on the receiving device. Nearby discovery uses NSD/mDNS and therefore requires both devices to be on the same local network with multicast discovery allowed; it is not a Wi-Fi Direct connection. To share an app, select its APK file if you already have it. Notifications do not keep a transfer alive after Android terminates the app process.
 - Transfer protocol is a simple length-prefixed stream with an unkeyed SHA-256 content check. It still needs authenticated pairing and end-to-end encryption before production use.
 
