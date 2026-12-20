@@ -8,7 +8,6 @@ import android.os.StatFs
 import android.provider.MediaStore
 import java.io.DataInputStream
 import java.io.IOException
-import java.security.MessageDigest
 
 /**
  * Owns the MediaStore destination and storage preflight independently of an Activity.
