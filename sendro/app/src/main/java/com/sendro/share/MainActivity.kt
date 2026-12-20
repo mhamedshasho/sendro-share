@@ -544,14 +544,28 @@ class MainActivity : ComponentActivity() {
             if (uris.isNotEmpty()) scope.launch {
                 try {
                     val files = withContext(Dispatchers.IO) {
-                        uris.map { uri ->
-                            val name = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                                if (c.moveToFirst()) c.getString(0) else "shared_file"
-                            } ?: "shared_file"
-                            val temp = File(cacheDir, "${System.nanoTime()}-${name.replace("/", "_")}")
-                            contentResolver.openInputStream(uri)?.use { input -> temp.outputStream().use { input.copyTo(it) } }
-                                ?: throw IOException("Cannot read selected file")
-                            temp
+                        val staged = mutableListOf<File>()
+                        try {
+                            uris.map { uri ->
+                                val name = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                                    if (c.moveToFirst()) c.getString(0) else "shared_file"
+                                } ?: "shared_file"
+                                val temp = File(cacheDir, "${System.nanoTime()}-${sanitizeIncomingName(name)}")
+                                staged += temp
+                                try {
+                                    contentResolver.openInputStream(uri)?.use { input ->
+                                        temp.outputStream().use { output -> input.copyTo(output) }
+                                    } ?: throw IOException("Cannot read selected file")
+                                } catch (e: Exception) {
+                                    temp.delete()
+                                    throw e
+                                }
+                                temp
+                            }
+                        } catch (e: Exception) {
+                            // Do not leave partial cache copies behind when one item in a batch fails.
+                            staged.forEach { it.delete() }
+                            throw e
                         }
                     }
                     selectedFiles = selectedFiles + files
