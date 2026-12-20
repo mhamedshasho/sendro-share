@@ -12,6 +12,7 @@
 - Select and send multiple files in one batch through Android's Storage Access Framework.
 - Select a complete folder; SENDRO packages its directory tree into a ZIP archive before transfer.
 - APK files can be selected and shared like any other file.
+- Export launchable, non-system installed apps to APK files; apps using Android split APKs are exported as a ZIP containing the base and split APK parts.
 - Optional Android notifications for completed and failed transfers, with a first-run permission explanation (Android 13+). No promotional notifications.
 - One-tap copy for the Wi-Fi receiver address.
 - Arabic-ready layout foundation (`supportsRtl` enabled); Arabic-first RTL screen is included; a full language switcher is not yet included.
@@ -68,7 +69,7 @@ The initial workflow signs the release APK with the debug signing key so CI can 
 
 - Only accept transfers from devices you trust. The initial protocol has no pairing PIN, sender authentication, or end-to-end encryption.
 - The receiving server runs while the app process is alive; do not force-stop the app during a transfer.
-- The current MVP does not implement transfer resume, checksums, a foreground background-transfer service, Wi-Fi Direct, QR pairing, extraction of installed apps into APKs, or desktop support. Nearby discovery uses NSD/mDNS and therefore requires both devices to be on the same local network with multicast discovery allowed; it is not a Wi-Fi Direct connection. To share an app, select its APK file if you already have it. Notifications do not keep a transfer alive after Android terminates the app process.
+- The current MVP does not implement transfer resume, checksums, a foreground background-transfer service, Wi-Fi Direct, QR pairing, desktop support. Installed-app export is limited to launchable non-system apps visible to the app; split packages are exported as a ZIP and may need a compatible installer on the receiving device. Nearby discovery uses NSD/mDNS and therefore requires both devices to be on the same local network with multicast discovery allowed; it is not a Wi-Fi Direct connection. To share an app, select its APK file if you already have it. Notifications do not keep a transfer alive after Android terminates the app process.
 - Transfer protocol is a simple length-prefixed stream intended for this MVP and should be upgraded with authentication and integrity checks before production use.
 
 ## Design tokens
