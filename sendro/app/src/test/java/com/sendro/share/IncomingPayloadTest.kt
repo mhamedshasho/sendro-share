@@ -57,6 +57,45 @@ class IncomingPayloadTest {
         }
     }
 
+    @Test fun copiesPayloadLargerThanBufferAcrossMultipleReads() {
+        val payload = ByteArray(200 * 1024) { index -> (index * 31).toByte() }
+        val output = ByteArrayOutputStream()
+
+        copyAndVerifyIncomingPayload(
+            DataInputStream(ByteArrayInputStream(payload)),
+            output,
+            payload.size.toLong(),
+            sha256(payload)
+        )
+
+        assertArrayEquals(payload, output.toByteArray())
+    }
+
+    @Test fun continuesWhenInputTemporarilyReturnsZeroBytes() {
+        val payload = byteArrayOf(5, 10, 15, 20)
+        val source = object : ByteArrayInputStream(payload) {
+            private var returnZero = true
+
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                if (returnZero) {
+                    returnZero = false
+                    return 0
+                }
+                return super.read(buffer, offset, length)
+            }
+        }
+        val output = ByteArrayOutputStream()
+
+        copyAndVerifyIncomingPayload(
+            DataInputStream(source),
+            output,
+            payload.size.toLong(),
+            sha256(payload)
+        )
+
+        assertArrayEquals(payload, output.toByteArray())
+    }
+
     @Test fun rejectsDigestWithWrongLength() {
         assertThrows(IOException::class.java) {
             copyAndVerifyIncomingPayload(DataInputStream(ByteArrayInputStream(byteArrayOf())), ByteArrayOutputStream(), 0L, byteArrayOf(1, 2))
