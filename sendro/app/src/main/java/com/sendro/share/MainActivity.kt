@@ -123,6 +123,7 @@ class MainActivity : ComponentActivity() {
     private var receiverStatusRegistered = false
     @Volatile private var activeWifiSocket: Socket? = null
     @Volatile private var activeBluetoothSocket: BluetoothSocket? = null
+    @Volatile private var transferCancellationRequested = false
     private var wifiServer: ServerSocket? = null
     private var bluetoothServer: BluetoothServerSocket? = null
     private val wifiReceiverActive = AtomicBoolean(false)
@@ -179,10 +180,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun cancelActiveTransfer() {
-        try { activeWifiSocket?.close() } catch (_: Exception) { }
-        try { activeBluetoothSocket?.close() } catch (_: Exception) { }
-        activeWifiSocket = null
-        activeBluetoothSocket = null
+        transferCancellationRequested = true
+        val wifi = activeWifiSocket
+        val bluetooth = activeBluetoothSocket
+        try { wifi?.close() } catch (_: Exception) { }
+        try { bluetooth?.close() } catch (_: Exception) { }
+        if (activeWifiSocket === wifi) activeWifiSocket = null
+        if (activeBluetoothSocket === bluetooth) activeBluetoothSocket = null
     }
 
     private fun createNotificationChannel() {
@@ -416,29 +420,42 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun sendFile(file: File, host: String, onStatus: (String) -> Unit) {
+        transferCancellationRequested = false
+        val socket = Socket()
+        activeWifiSocket = socket
         Thread {
             try {
-                Socket().use { socket ->
-                    socket.connect(java.net.InetSocketAddress(host, WIFI_PORT), 8000)
-                                        writeFile(file, DataOutputStream(BufferedOutputStream(socket.getOutputStream())), DataInputStream(BufferedInputStream(socket.getInputStream())))
+                socket.use {
+                    if (transferCancellationRequested) throw IOException("Transfer cancelled")
+                    it.connect(java.net.InetSocketAddress(host, WIFI_PORT), 8000)
+                    if (transferCancellationRequested) throw IOException("Transfer cancelled")
+                    writeFile(file, DataOutputStream(BufferedOutputStream(it.getOutputStream())), DataInputStream(BufferedInputStream(it.getInputStream())))
                 }
                 onStatus("Sent successfully: ${file.name}")
             } catch (e: Exception) { onStatus("Wi-Fi send failed: ${e.localizedMessage ?: "error"}") }
+            finally { if (activeWifiSocket === socket) activeWifiSocket = null }
         }.start()
     }
 
     private fun sendBluetooth(file: File, address: String, onStatus: (String) -> Unit) {
         if (!hasBluetoothConnect()) { onStatus("Allow Bluetooth permission first"); return }
+        transferCancellationRequested = false
         Thread {
             var socket: BluetoothSocket? = null
             try {
                 val device: BluetoothDevice = adapter!!.getRemoteDevice(address)
                 socket = device.createRfcommSocketToServiceRecord(SPP_UUID)
+                activeBluetoothSocket = socket
+                if (transferCancellationRequested) throw IOException("Transfer cancelled")
                 socket.connect()
-                                writeFile(file, DataOutputStream(BufferedOutputStream(socket.outputStream)), DataInputStream(BufferedInputStream(socket.inputStream)))
+                if (transferCancellationRequested) throw IOException("Transfer cancelled")
+                writeFile(file, DataOutputStream(BufferedOutputStream(socket.outputStream)), DataInputStream(BufferedInputStream(socket.inputStream)))
                 onStatus("Sent over Bluetooth: ${file.name}")
             } catch (e: Exception) { onStatus("Bluetooth send failed: ${e.localizedMessage ?: "error"}") }
-            finally { try { socket?.close() } catch (_: Exception) {} }
+            finally {
+                try { socket?.close() } catch (_: Exception) {}
+                if (activeBluetoothSocket === socket) activeBluetoothSocket = null
+            }
         }.start()
     }
 
@@ -455,6 +472,7 @@ class MainActivity : ComponentActivity() {
         }
         val total = file.length()
         if (total < 0) throw IOException("Could not determine file size")
+        if (transferCancellationRequested) throw IOException("Transfer cancelled")
         out.writeInt(name.size); out.write(name); out.writeLong(total)
         out.flush()
         val approval = try { response.readUnsignedByte() } catch (e: Exception) {
@@ -470,12 +488,14 @@ class MainActivity : ComponentActivity() {
             val buffer = ByteArray(64 * 1024)
             var remaining = total
             while (remaining > 0) {
+                if (transferCancellationRequested) throw IOException("Transfer cancelled")
                 val n = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
                 if (n < 0) throw IOException("File changed or ended while calculating its checksum")
                 digest.update(buffer, 0, n)
                 remaining -= n
             }
         }
+        if (transferCancellationRequested) throw IOException("Transfer cancelled")
         out.write(digest.digest())
         var sent = 0L
         val startedAt = System.nanoTime()
@@ -483,6 +503,7 @@ class MainActivity : ComponentActivity() {
             val buffer = ByteArray(64 * 1024)
             var remaining = total
             while (remaining > 0) {
+                if (transferCancellationRequested) throw IOException("Transfer cancelled")
                 val n = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
                 if (n < 0) throw IOException("File changed or ended during transfer")
                 out.write(buffer, 0, n)
