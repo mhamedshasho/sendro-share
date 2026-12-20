@@ -17,6 +17,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.StatFs
+import android.os.Environment
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.provider.MediaStore
@@ -215,7 +216,7 @@ class MainActivity : ComponentActivity() {
     private fun hasEnoughStorage(size: Long): Boolean {
         if (size < 0) return false
         return try {
-            val stats = StatFs(filesDir.absolutePath)
+            val stats = StatFs(Environment.getExternalStorageDirectory().absolutePath)
             val safetyReserve = 32L * 1024L * 1024L
             size <= (stats.availableBytes - safetyReserve).coerceAtLeast(0L)
         } catch (_: Exception) {
