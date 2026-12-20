@@ -8,6 +8,14 @@ class FileNamesTest {
     @Test fun replacesUnsupportedCharacters() { assertEquals("my_file_.txt", sanitizeIncomingName("my:file?.txt")) }
     @Test fun suppliesFallbackForBlankName() { assertEquals("received_file", sanitizeIncomingName("../")) }
 
+    @Test fun preservesArabicIncomingFileNames() {
+        assertEquals("تقرير-2026.pdf", sanitizeIncomingName("تقرير-2026.pdf"))
+    }
+
+    @Test fun stripsWindowsPathSegmentsFromIncomingNames() {
+        assertEquals("photo.jpg", sanitizeIncomingName("C:\\Users\\Public\\photo.jpg"))
+    }
+
     @Test fun encodesUnicodeFileNamesAsUtf8() {
         assertEquals("ملف.txt", String(encodeTransferFileName("ملف.txt"), Charsets.UTF_8))
     }
