@@ -873,8 +873,10 @@ class MainActivity : ComponentActivity() {
                                 isTransferring = true
                                 transferProgress = 0f
                                 transferSpeedText = ""
+                                transferCancellationRequested = false
                                 try {
                                     files.forEachIndexed { index, file ->
+                                        if (transferCancellationRequested) throw IOException("Transfer cancelled")
                                         status = "جارٍ إرسال الملف ${index + 1} من ${files.size}: ${file.name}"
                                         withContext(Dispatchers.IO) {
                                             val socket = Socket()
@@ -926,8 +928,10 @@ class MainActivity : ComponentActivity() {
                                             isTransferring = true
                                             transferProgress = 0f
                                             transferSpeedText = ""
+                                            transferCancellationRequested = false
                                             try {
                                                 files.forEachIndexed { index, file ->
+                                                    if (transferCancellationRequested) throw IOException("Transfer cancelled")
                                                     withContext(Dispatchers.IO) {
                                                         val socket = device.createRfcommSocketToServiceRecord(SPP_UUID)
                                                         activeBluetoothSocket = socket
