@@ -19,11 +19,23 @@ internal fun copyAndVerifyIncomingPayload(
     val buffer = ByteArray(64 * 1024)
     var remaining = size
     while (remaining > 0) {
-        val count = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+        val requested = minOf(buffer.size.toLong(), remaining).toInt()
+        val count = input.read(buffer, 0, requested)
         if (count < 0) throw IOException("Transfer ended unexpectedly")
-        digest.update(buffer, 0, count)
-        output.write(buffer, 0, count)
-        remaining -= count
+
+        // A few custom or wrapped streams may report zero progress for a non-empty read.
+        // Fall back to a single-byte read so the loop cannot spin forever.
+        if (count == 0) {
+            val singleByte = input.read()
+            if (singleByte < 0) throw IOException("Transfer ended unexpectedly")
+            digest.update(singleByte.toByte())
+            output.write(singleByte)
+            remaining--
+        } else {
+            digest.update(buffer, 0, count)
+            output.write(buffer, 0, count)
+            remaining -= count
+        }
     }
     output.flush()
 
