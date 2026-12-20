@@ -256,7 +256,11 @@ class MainActivity : ComponentActivity() {
             val name = String(nameBytes, Charsets.UTF_8)
             val size = input.readLong()
             if (size < 0) throw IOException("Invalid file size")
-            if (!awaitIncomingApproval(name, size)) throw IOException("Receiver declined or approval timed out")
+            if (!awaitIncomingApproval(name, size)) {
+                DataOutputStream(it.getOutputStream()).apply { writeByte(0); flush() }
+                throw IOException("Receiver declined or approval timed out")
+            }
+            DataOutputStream(it.getOutputStream()).apply { writeByte(1); flush() }
             return saveIncoming(name, size, input)
         }
     }
@@ -353,7 +357,11 @@ class MainActivity : ComponentActivity() {
                         val name = String(bytes, Charsets.UTF_8)
                         val size = input.readLong()
                         if (size < 0) throw IOException("Invalid file size")
-                        if (!awaitIncomingApproval(name, size)) throw IOException("Receiver declined or approval timed out")
+                        if (!awaitIncomingApproval(name, size)) {
+                            DataOutputStream(client.outputStream).apply { writeByte(0); flush() }
+                            throw IOException("Receiver declined or approval timed out")
+                        }
+                        DataOutputStream(client.outputStream).apply { writeByte(1); flush() }
                         onStatus("Received: ${saveIncoming(name, size, input)}")
                     } catch (e: Exception) { onStatus("Bluetooth receive failed: ${e.localizedMessage ?: "error"}") }
                     finally { try { client.close() } catch (_: Exception) {} }
@@ -368,7 +376,7 @@ class MainActivity : ComponentActivity() {
             try {
                 Socket().use { socket ->
                     socket.connect(java.net.InetSocketAddress(host, WIFI_PORT), 8000)
-                    writeFile(file, DataOutputStream(BufferedOutputStream(socket.getOutputStream())))
+                    writeFile(file, DataOutputStream(BufferedOutputStream(socket.getOutputStream())), DataInputStream(BufferedInputStream(socket.getInputStream())))
                 }
                 onStatus("Sent successfully: ${file.name}")
             } catch (e: Exception) { onStatus("Wi-Fi send failed: ${e.localizedMessage ?: "error"}") }
@@ -390,10 +398,20 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
 
-    private fun writeFile(file: File, out: DataOutputStream, onProgress: (Long, Long, Long) -> Unit = { _, _, _ -> }) {
+    private fun writeFile(
+        file: File,
+        out: DataOutputStream,
+        response: DataInputStream,
+        onProgress: (Long, Long, Long) -> Unit = { _, _, _ -> }
+    ) {
         val name = file.name.toByteArray(Charsets.UTF_8)
         val total = file.length()
         out.writeInt(name.size); out.write(name); out.writeLong(total)
+        out.flush()
+        val approval = try { response.readUnsignedByte() } catch (e: Exception) {
+            throw IOException("Receiver did not respond to the transfer request", e)
+        }
+        if (approval != 1) throw IOException("Receiver declined the transfer")
         val digest = MessageDigest.getInstance("SHA-256")
         FileInputStream(file).use { input ->
             val buffer = ByteArray(64 * 1024)
@@ -543,7 +561,7 @@ class MainActivity : ComponentActivity() {
                                             try {
                                                 socket.use {
                                                     it.connect(java.net.InetSocketAddress(ip.trim(), WIFI_PORT), 8000)
-                                                    writeFile(file, DataOutputStream(BufferedOutputStream(it.getOutputStream()))) { sent, total, speed ->
+                                                    writeFile(file, DataOutputStream(BufferedOutputStream(it.getOutputStream())), DataInputStream(BufferedInputStream(it.getInputStream()))) { sent, total, speed ->
                                                         runOnUiThread {
                                                             transferProgress = (index.toFloat() + if (total > 0) sent.toFloat() / total else 1f) / files.size
                                                             transferSpeedText = android.text.format.Formatter.formatFileSize(this@MainActivity, speed) + "/s"
@@ -593,7 +611,7 @@ class MainActivity : ComponentActivity() {
                                                         try {
                                                             socket.use {
                                                                 it.connect()
-                                                                writeFile(file, DataOutputStream(BufferedOutputStream(it.outputStream))) { sent, total, speed ->
+                                                                writeFile(file, DataOutputStream(BufferedOutputStream(it.outputStream)), DataInputStream(BufferedInputStream(it.inputStream))) { sent, total, speed ->
                                                                     runOnUiThread {
                                                                         transferProgress = (index.toFloat() + if (total > 0) sent.toFloat() / total else 1f) / files.size
                                                                         transferSpeedText = android.text.format.Formatter.formatFileSize(this@MainActivity, speed) + "/s"
