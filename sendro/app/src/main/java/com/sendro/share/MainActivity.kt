@@ -485,6 +485,9 @@ class MainActivity : ComponentActivity() {
             ActivityResultContracts.RequestPermission()
         ) { granted ->
             status = if (granted) "تم تفعيل إشعارات النقل" else "يمكنك تفعيل الإشعارات لاحقاً من إعدادات الهاتف"
+            if (granted && activeTab == "receive") {
+                startWifiReceiver { message -> status = message }
+            }
         }
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
             if (uris.isNotEmpty()) scope.launch {
@@ -534,6 +537,9 @@ class MainActivity : ComponentActivity() {
                 } else {
                     discoverNearby { peers -> runOnUiThread { nearbyPeers = peers } }
                 }
+            } else if (activeTab == "receive" && !receiverIsRunning) {
+                if (hasNotificationPermission()) startWifiReceiver { message -> status = message }
+                else notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
 
