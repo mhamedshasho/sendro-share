@@ -468,6 +468,7 @@ class MainActivity : ComponentActivity() {
         var isTransferring by remember { mutableStateOf(false) }
         var transferSpeedText by remember { mutableStateOf("") }
         var ip by remember { mutableStateOf("") }
+        var showManualAddress by remember { mutableStateOf(false) }
         var selectedFiles by remember { mutableStateOf<List<File>>(emptyList()) }
         var paired by remember { mutableStateOf<List<BluetoothDevice>>(emptyList()) }
         var nearbyPeers by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
@@ -691,7 +692,12 @@ class MainActivity : ComponentActivity() {
                         }, modifier = Modifier.fillMaxWidth()) { Text("مشاركة تطبيق مثبت (APK)") }
 
                         OutlinedButton(onClick = { folderPicker.launch(null) }, modifier = Modifier.fillMaxWidth()) { Text("إضافة مجلد كامل") }
-                        OutlinedTextField(value = ip, onValueChange = { ip = it }, modifier = Modifier.fillMaxWidth(), label = { Text("عنوان IP لجهاز الاستقبال") }, placeholder = { Text("192.168.1.20") }, singleLine = true, shape = RoundedCornerShape(14.dp))
+                        TextButton(onClick = { showManualAddress = !showManualAddress }, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (showManualAddress) "إخفاء إدخال العنوان اليدوي" else "لم يظهر الجهاز؟ إدخال العنوان يدوياً", color = Green)
+                        }
+                        if (showManualAddress) {
+                            OutlinedTextField(value = ip, onValueChange = { ip = it }, modifier = Modifier.fillMaxWidth(), label = { Text("عنوان IP لجهاز الاستقبال") }, placeholder = { Text("192.168.1.20") }, singleLine = true, shape = RoundedCornerShape(14.dp))
+                        }
                         OutlinedButton(
                             onClick = {
                                 if (isDiscovering) {
