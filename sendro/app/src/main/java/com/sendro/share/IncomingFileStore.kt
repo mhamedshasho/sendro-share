@@ -35,12 +35,20 @@ internal class IncomingFileStore(context: Context) {
             put(MediaStore.Downloads.DISPLAY_NAME, safeName)
             put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
             put(MediaStore.Downloads.RELATIVE_PATH, "Download/SENDRO")
+            // Keep incomplete transfers invisible to file browsers until verification succeeds.
+            put(MediaStore.Downloads.IS_PENDING, 1)
         }
         val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
             ?: throw IOException("Could not create destination file")
 
         try {
             writeAndVerify(uri, size, input)
+            val published = ContentValues().apply {
+                put(MediaStore.Downloads.IS_PENDING, 0)
+            }
+            if (resolver.update(uri, published, null, null) != 1) {
+                throw IOException("Could not publish the received file")
+            }
         } catch (e: Exception) {
             resolver.delete(uri, null, null)
             throw e
