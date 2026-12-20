@@ -1,0 +1,248 @@
+package com.sendro.share
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothServerSocket
+import android.bluetooth.BluetoothSocket
+import android.content.Intent
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import java.io.BufferedInputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.IOException
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** Owns incoming sockets independently of MainActivity. Requests are rejected unless explicitly approved. */
+class ReceiverForegroundService : Service() {
+    @Volatile private var wifiServer: ServerSocket? = null
+    @Volatile private var bluetoothServer: BluetoothServerSocket? = null
+    @Volatile private var activeWifiClient: Socket? = null
+    @Volatile private var activeBluetoothClient: BluetoothSocket? = null
+    @Volatile private var pendingDecision: PendingDecision? = null
+    private val wifiRunning = AtomicBoolean(false)
+    private val bluetoothRunning = AtomicBoolean(false)
+    private val fileStore by lazy { IncomingFileStore(applicationContext) }
+    private val history by lazy { TransferHistoryRepository(applicationContext) }
+    private val handler by lazy {
+        IncomingTransferHandler(
+            hasEnoughStorage = fileStore::hasEnoughStorage,
+            awaitApproval = ::awaitIncomingApproval,
+            saveIncoming = fileStore::save,
+            recordTransfer = { direction, name, size -> history.record(direction, name, size) }
+        )
+    }
+
+    private data class PendingDecision(
+        val latch: CountDownLatch = CountDownLatch(1),
+        val accepted: AtomicBoolean = AtomicBoolean(false)
+    )
+
+    override fun onCreate() {
+        super.onCreate()
+        createChannel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> { stopReceiver(); return START_NOT_STICKY }
+            ACTION_ACCEPT -> { pendingDecision?.let { it.accepted.set(true); it.latch.countDown() }; return START_NOT_STICKY }
+            ACTION_REJECT -> { pendingDecision?.let { it.accepted.set(false); it.latch.countDown() }; return START_NOT_STICKY }
+        }
+
+        val notification = buildStatusNotification("جاهز لاستقبال الملفات")
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(NOTIFICATION_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+        when (intent?.action) {
+            ACTION_START_WIFI -> startWifi()
+            ACTION_START_BLUETOOTH -> startBluetooth()
+            ACTION_START_BOTH -> { startWifi(); startBluetooth() }
+        }
+        return START_STICKY
+    }
+
+    private fun startWifi() {
+        if (!wifiRunning.compareAndSet(false, true)) return
+        Thread({
+            try {
+                val server = ServerSocket(WIFI_PORT)
+                wifiServer = server
+                updateNotification("استقبال Wi-Fi يعمل · المنفذ $WIFI_PORT")
+                while (!server.isClosed) {
+                    val client = server.accept()
+                    activeWifiClient = client
+                    try {
+                        client.soTimeout = 75_000
+                        DataInputStream(BufferedInputStream(client.getInputStream())).use { input ->
+                            DataOutputStream(client.getOutputStream()).use { output -> handler.receive(input, output) }
+                        }
+                    } catch (_: Exception) {
+                        // Individual transfer failures do not stop the listener.
+                    } finally {
+                        try { client.close() } catch (_: Exception) {}
+                        activeWifiClient = null
+                    }
+                }
+            } catch (_: Exception) {
+                // Closing the server is the normal stop path.
+            } finally {
+                wifiServer = null
+                wifiRunning.set(false)
+                if (!bluetoothRunning.get()) stopSelf()
+            }
+        }, "SENDRO-WiFi-Receiver").start()
+    }
+
+    private fun startBluetooth() {
+        if (!bluetoothRunning.compareAndSet(false, true)) return
+        Thread({
+            try {
+                val adapter = BluetoothAdapter.getDefaultAdapter() ?: throw IOException("Bluetooth unavailable")
+                if (Build.VERSION.SDK_INT >= 31 &&
+                    checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                ) throw SecurityException("Bluetooth permission required")
+                val server = adapter.listenUsingRfcommWithServiceRecord(
+                    SERVICE_NAME, UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+                )
+                bluetoothServer = server
+                updateNotification("استقبال Bluetooth يعمل")
+                while (true) {
+                    val client = server.accept()
+                    activeBluetoothClient = client
+                    try {
+                        DataInputStream(BufferedInputStream(client.inputStream)).use { input ->
+                            DataOutputStream(client.outputStream).use { output -> handler.receive(input, output) }
+                        }
+                    } catch (_: Exception) {
+                        // Continue listening after a failed or declined transfer.
+                    } finally {
+                        try { client.close() } catch (_: Exception) {}
+                        activeBluetoothClient = null
+                    }
+                }
+            } catch (_: Exception) {
+                // Listener stopped or unavailable.
+            } finally {
+                bluetoothServer = null
+                bluetoothRunning.set(false)
+                if (!wifiRunning.get()) stopSelf()
+            }
+        }, "SENDRO-Bluetooth-Receiver").start()
+    }
+
+    private fun awaitIncomingApproval(name: String, size: Long): Boolean {
+        val decision = PendingDecision()
+        synchronized(this) {
+            if (pendingDecision != null) return false
+            pendingDecision = decision
+        }
+        val accept = PendingIntent.getService(this, REQUEST_ACCEPT_CODE,
+            Intent(this, ReceiverForegroundService::class.java).setAction(ACTION_ACCEPT),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val reject = PendingIntent.getService(this, REQUEST_REJECT_CODE,
+            Intent(this, ReceiverForegroundService::class.java).setAction(ACTION_REJECT),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val request = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("طلب استقبال ملف")
+            .setContentText("$name · " + formatSize(size))
+            .setStyle(NotificationCompat.BigTextStyle().bigText("هل تريد استقبال الملف $name (" + formatSize(size) + ")؟"))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .addAction(android.R.drawable.checkbox_on_background, "قبول", accept)
+            .addAction(android.R.drawable.ic_delete, "رفض", reject)
+            .build()
+        getSystemService(NotificationManager::class.java).notify(REQUEST_NOTIFICATION_ID, request)
+        val accepted = try { decision.latch.await(60, TimeUnit.SECONDS) && decision.accepted.get() }
+            catch (_: InterruptedException) { false }
+        synchronized(this) { if (pendingDecision === decision) pendingDecision = null }
+        getSystemService(NotificationManager::class.java).cancel(REQUEST_NOTIFICATION_ID)
+        return accepted
+    }
+
+    private fun stopReceiver() {
+        pendingDecision?.let { it.accepted.set(false); it.latch.countDown() }
+        try { activeWifiClient?.close() } catch (_: Exception) {}
+        try { activeBluetoothClient?.close() } catch (_: Exception) {}
+        try { wifiServer?.close() } catch (_: Exception) {}
+        try { bluetoothServer?.close() } catch (_: Exception) {}
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "استقبال SENDRO", NotificationManager.IMPORTANCE_LOW)
+                    .apply { description = "حالة استقبال الملفات وطلبات الموافقة" })
+        }
+    }
+
+    private fun buildStatusNotification(message: String): Notification {
+        val openApp = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val stop = PendingIntent.getService(this, STOP_CODE,
+            Intent(this, ReceiverForegroundService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle("SENDRO · استقبال الملفات")
+            .setContentText(message)
+            .setContentIntent(openApp)
+            .setOngoing(true)
+            .addAction(android.R.drawable.ic_media_pause, "إيقاف الاستقبال", stop)
+            .build()
+    }
+
+    private fun updateNotification(message: String) {
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildStatusNotification(message))
+    }
+
+    private fun formatSize(size: Long): String = when {
+        size >= 1_073_741_824L -> "%.2f GB".format(size / 1_073_741_824.0)
+        size >= 1_048_576L -> "%.1f MB".format(size / 1_048_576.0)
+        size >= 1024L -> "%.1f KB".format(size / 1024.0)
+        else -> "$size B"
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        pendingDecision?.let { it.accepted.set(false); it.latch.countDown() }
+        try { activeWifiClient?.close() } catch (_: Exception) {}
+        try { activeBluetoothClient?.close() } catch (_: Exception) {}
+        try { wifiServer?.close() } catch (_: Exception) {}
+        try { bluetoothServer?.close() } catch (_: Exception) {}
+        super.onDestroy()
+    }
+
+    companion object {
+        const val ACTION_START_WIFI = "com.sendro.share.START_WIFI_RECEIVER"
+        const val ACTION_START_BLUETOOTH = "com.sendro.share.START_BLUETOOTH_RECEIVER"
+        const val ACTION_START_BOTH = "com.sendro.share.START_BOTH_RECEIVERS"
+        const val ACTION_STOP = "com.sendro.share.STOP_RECEIVER"
+        const val ACTION_ACCEPT = "com.sendro.share.ACCEPT_INCOMING"
+        const val ACTION_REJECT = "com.sendro.share.REJECT_INCOMING"
+        private const val CHANNEL_ID = "sendro_receiver_service"
+        private const val NOTIFICATION_ID = 4201
+        private const val REQUEST_NOTIFICATION_ID = 4202
+        private const val STOP_CODE = 4203
+        private const val REQUEST_ACCEPT_CODE = 4204
+        private const val REQUEST_REJECT_CODE = 4205
+        private const val WIFI_PORT = 43821
+        private const val SERVICE_NAME = "SENDRO"
+    }
+}
