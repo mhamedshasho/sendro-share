@@ -6,6 +6,7 @@
 
 - Android application written in Kotlin with Jetpack Compose.
 - Local Wi-Fi transfer over TCP (both devices must be on the same reachable network).
+- Nearby SENDRO receiver discovery over Android Network Service Discovery (NSD/mDNS) on the same Wi-Fi network.
 - Bluetooth Classic RFCOMM transfer to an already-paired device.
 - Receives files into `Downloads/SENDRO` using Android MediaStore.
 - Select and send multiple files in one batch through Android's Storage Access Framework.
@@ -39,7 +40,8 @@ The APK is generated at `app/build/outputs/apk/<buildType>/app-<buildType>.apk`.
 1. Connect both Android devices to the same local Wi-Fi network.
 2. On the receiving device, tap **Start Wi-Fi receiver**.
 3. Share the displayed IP address and port `43821` with the sender.
-4. Select a file on the sender, enter the receiver IP, and tap **Send over Wi-Fi**.
+4. On the sender, tap **Search for nearby SENDRO devices** and select a discovered receiver, or enter its IP manually.
+5. Select files or a folder archive and tap **Send over Wi-Fi**.
 
 Some guest Wi-Fi networks enable client isolation; those networks block device-to-device connections. Use a private local network instead.
 
@@ -66,7 +68,7 @@ The initial workflow signs the release APK with the debug signing key so CI can 
 
 - Only accept transfers from devices you trust. The initial protocol has no pairing PIN, sender authentication, or end-to-end encryption.
 - The receiving server runs while the app process is alive; do not force-stop the app during a transfer.
-- The current MVP does not implement automatic nearby-device discovery, transfer resume, checksums, background transfer service, Wi-Fi Direct, QR pairing, extraction of installed apps into APKs, or desktop support. To share an app, select its APK file if you already have it. Notifications do not keep a transfer alive after Android terminates the app process.
+- The current MVP does not implement transfer resume, checksums, a foreground background-transfer service, Wi-Fi Direct, QR pairing, extraction of installed apps into APKs, or desktop support. Nearby discovery uses NSD/mDNS and therefore requires both devices to be on the same local network with multicast discovery allowed; it is not a Wi-Fi Direct connection. To share an app, select its APK file if you already have it. Notifications do not keep a transfer alive after Android terminates the app process.
 - Transfer protocol is a simple length-prefixed stream intended for this MVP and should be upgraded with authentication and integrity checks before production use.
 
 ## Design tokens
