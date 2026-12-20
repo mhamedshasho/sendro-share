@@ -217,8 +217,7 @@ class MainActivity : ComponentActivity() {
         if (size < 0) return false
         return try {
             val stats = StatFs(Environment.getExternalStorageDirectory().absolutePath)
-            val safetyReserve = 32L * 1024L * 1024L
-            size <= (stats.availableBytes - safetyReserve).coerceAtLeast(0L)
+            canFitIncomingFile(size, stats.availableBytes)
         } catch (_: Exception) {
             false
         }
