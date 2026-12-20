@@ -8,7 +8,9 @@
 - Local Wi-Fi transfer over TCP (both devices must be on the same reachable network).
 - Bluetooth Classic RFCOMM transfer to an already-paired device.
 - Receives files into `Downloads/SENDRO` using Android MediaStore.
-- File selection through Android's Storage Access Framework.
+- Select and send multiple files in one batch through Android's Storage Access Framework.
+- Select a complete folder; SENDRO packages its directory tree into a ZIP archive before transfer.
+- APK files can be selected and shared like any other file.
 - Optional Android notifications for completed and failed transfers, with a first-run permission explanation (Android 13+). No promotional notifications.
 - One-tap copy for the Wi-Fi receiver address.
 - Arabic-ready layout foundation (`supportsRtl` enabled); Arabic-first RTL screen is included; a full language switcher is not yet included.
@@ -46,7 +48,7 @@ Some guest Wi-Fi networks enable client isolation; those networks block device-t
 1. Pair the two devices in Android Bluetooth settings.
 2. On the receiving device, tap **Start Bluetooth receiver**.
 3. On the sending device, choose the paired receiver from the Bluetooth device list.
-4. Select a file and send it.
+4. Select one or more files, or add a folder archive, then send. Items are transferred sequentially.
 
 Bluetooth support depends on Android device policy and Bluetooth Classic availability. This MVP uses RFCOMM/SPP and does not yet provide automatic Bluetooth discovery or Wi-Fi Direct negotiation.
 
@@ -64,7 +66,7 @@ The initial workflow signs the release APK with the debug signing key so CI can 
 
 - Only accept transfers from devices you trust. The initial protocol has no pairing PIN, sender authentication, or end-to-end encryption.
 - The receiving server runs while the app process is alive; do not force-stop the app during a transfer.
-- The current MVP does not implement transfer resume, checksums, background transfer service, Wi-Fi Direct, QR pairing, or desktop support. Notifications do not keep a transfer alive after Android terminates the app process.
+- The current MVP does not implement automatic nearby-device discovery, transfer resume, checksums, background transfer service, Wi-Fi Direct, QR pairing, extraction of installed apps into APKs, or desktop support. To share an app, select its APK file if you already have it. Notifications do not keep a transfer alive after Android terminates the app process.
 - Transfer protocol is a simple length-prefixed stream intended for this MVP and should be upgraded with authentication and integrity checks before production use.
 
 ## Design tokens
