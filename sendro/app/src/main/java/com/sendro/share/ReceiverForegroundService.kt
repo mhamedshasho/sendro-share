@@ -63,6 +63,11 @@ class ReceiverForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> { stopReceiver(); return START_NOT_STICKY }
+            ACTION_QUERY_STATUS -> {
+                publishStatusSnapshot()
+                if (!wifiRunning.get() && !bluetoothRunning.get()) stopSelf(startId)
+                return START_NOT_STICKY
+            }
             ACTION_ACCEPT -> { resolveApproval(intent, accepted = true); return START_NOT_STICKY }
             ACTION_REJECT -> { resolveApproval(intent, accepted = false); return START_NOT_STICKY }
         }
@@ -236,7 +241,7 @@ class ReceiverForegroundService : Service() {
     private fun stopReceiver() {
         pendingDecision?.let { it.accepted.set(false); it.latch.countDown() }
         val stoppedMessage = "تم إيقاف الاستقبال"
-        sendBroadcast(Intent(ACTION_STATUS_UPDATE).setPackage(packageName).putExtra(EXTRA_STATUS, stoppedMessage))
+        sendStatusSnapshot(stoppedMessage, running = false)
         try { activeWifiClient?.close() } catch (_: Exception) {}
         try { activeBluetoothClient?.close() } catch (_: Exception) {}
         try { wifiServer?.close() } catch (_: Exception) {}
@@ -278,7 +283,24 @@ class ReceiverForegroundService : Service() {
 
     private fun publishStatus(message: String) {
         updateNotification(message)
-        sendBroadcast(Intent(ACTION_STATUS_UPDATE).setPackage(packageName).putExtra(EXTRA_STATUS, message))
+        sendStatusSnapshot(message)
+    }
+
+    private fun publishStatusSnapshot() {
+        val running = wifiRunning.get() || bluetoothRunning.get()
+        val message = when {
+            wifiRunning.get() && bluetoothRunning.get() -> "استقبال Wi-Fi وBluetooth يعمل"
+            wifiRunning.get() -> "استقبال Wi-Fi يعمل · المنفذ $WIFI_PORT"
+            bluetoothRunning.get() -> "استقبال Bluetooth يعمل"
+            else -> "الاستقبال متوقف"
+        }
+        sendStatusSnapshot(message, running)
+    }
+
+    private fun sendStatusSnapshot(message: String, running: Boolean = wifiRunning.get() || bluetoothRunning.get()) {
+        sendBroadcast(Intent(ACTION_STATUS_UPDATE).setPackage(packageName)
+            .putExtra(EXTRA_STATUS, message)
+            .putExtra(EXTRA_RECEIVER_RUNNING, running))
     }
 
     private fun updateNotification(message: String) {
@@ -318,7 +340,9 @@ class ReceiverForegroundService : Service() {
         const val ACTION_ACCEPT = "com.sendro.share.ACCEPT_INCOMING"
         const val ACTION_REJECT = "com.sendro.share.REJECT_INCOMING"
         const val ACTION_STATUS_UPDATE = "com.sendro.share.RECEIVER_STATUS_UPDATE"
+        const val ACTION_QUERY_STATUS = "com.sendro.share.QUERY_RECEIVER_STATUS"
         const val EXTRA_STATUS = "status"
+        const val EXTRA_RECEIVER_RUNNING = "receiver_running"
         private const val EXTRA_REQUEST_ID = "approval_request_id"
         private const val CHANNEL_ID = "sendro_receiver_service"
         private const val REQUEST_CHANNEL_ID = "sendro_incoming_requests"
