@@ -85,17 +85,20 @@ class ReceiverForegroundService : Service() {
                 val server = ServerSocket(WIFI_PORT)
                 wifiServer = server
                 registerWifiService(server.localPort)
-                updateNotification("استقبال Wi-Fi يعمل · المنفذ $WIFI_PORT")
+                publishStatus("استقبال Wi-Fi يعمل · المنفذ $WIFI_PORT")
                 while (!server.isClosed) {
                     val client = server.accept()
                     activeWifiClient = client
                     try {
                         client.soTimeout = 75_000
                         DataInputStream(BufferedInputStream(client.getInputStream())).use { input ->
-                            DataOutputStream(client.getOutputStream()).use { output -> handler.receive(input, output) }
+                            DataOutputStream(client.getOutputStream()).use { output ->
+                                val savedName = handler.receive(input, output)
+                                publishStatus("تم استقبال الملف: $savedName")
+                            }
                         }
-                    } catch (_: Exception) {
-                        // Individual transfer failures do not stop the listener.
+                    } catch (e: Exception) {
+                        publishStatus("فشل استقبال Wi-Fi: " + (e.localizedMessage ?: "خطأ"))
                     } finally {
                         try { client.close() } catch (_: Exception) {}
                         activeWifiClient = null
@@ -145,16 +148,19 @@ class ReceiverForegroundService : Service() {
                     SERVICE_NAME, UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
                 )
                 bluetoothServer = server
-                updateNotification("استقبال Bluetooth يعمل")
+                publishStatus("استقبال Bluetooth يعمل")
                 while (true) {
                     val client = server.accept()
                     activeBluetoothClient = client
                     try {
                         DataInputStream(BufferedInputStream(client.inputStream)).use { input ->
-                            DataOutputStream(client.outputStream).use { output -> handler.receive(input, output) }
+                            DataOutputStream(client.outputStream).use { output ->
+                                val savedName = handler.receive(input, output)
+                                publishStatus("تم استقبال الملف: $savedName")
+                            }
                         }
-                    } catch (_: Exception) {
-                        // Continue listening after a failed or declined transfer.
+                    } catch (e: Exception) {
+                        publishStatus("فشل استقبال Bluetooth: " + (e.localizedMessage ?: "خطأ"))
                     } finally {
                         try { client.close() } catch (_: Exception) {}
                         activeBluetoothClient = null
@@ -234,6 +240,11 @@ class ReceiverForegroundService : Service() {
             .build()
     }
 
+    private fun publishStatus(message: String) {
+        updateNotification(message)
+        sendBroadcast(Intent(ACTION_STATUS_UPDATE).setPackage(packageName).putExtra(EXTRA_STATUS, message))
+    }
+
     private fun updateNotification(message: String) {
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildStatusNotification(message))
     }
@@ -265,6 +276,8 @@ class ReceiverForegroundService : Service() {
         const val ACTION_STOP = "com.sendro.share.STOP_RECEIVER"
         const val ACTION_ACCEPT = "com.sendro.share.ACCEPT_INCOMING"
         const val ACTION_REJECT = "com.sendro.share.REJECT_INCOMING"
+        const val ACTION_STATUS_UPDATE = "com.sendro.share.RECEIVER_STATUS_UPDATE"
+        const val EXTRA_STATUS = "status"
         private const val CHANNEL_ID = "sendro_receiver_service"
         private const val NOTIFICATION_ID = 4201
         private const val REQUEST_NOTIFICATION_ID = 4202
