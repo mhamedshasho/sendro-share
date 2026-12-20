@@ -28,6 +28,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -65,11 +67,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-private val Forest = Color(0xFF123B32)
-private val Green = Color(0xFF1D6B57)
-private val Gold = Color(0xFFC6A96B)
-private val Canvas = Color(0xFFF5F7F4)
-private val Ink = Color(0xFF17231F)
+private var appTheme by mutableStateOf("white_red")
+private val Forest: Color get() = when (appTheme) { "black_red" -> Color(0xFF171719); "blue_white" -> Color(0xFF1557A6); else -> Color(0xFFD62828) }
+private val Green: Color get() = when (appTheme) { "black_red" -> Color(0xFFE04444); "blue_white" -> Color(0xFF2878D0); else -> Color(0xFFE04444) }
+private val Gold: Color get() = when (appTheme) { "black_red" -> Color(0xFFFF7777); "blue_white" -> Color(0xFF76B7FF); else -> Color(0xFFB51F2B) }
+private val Canvas: Color get() = when (appTheme) { "black_red" -> Color(0xFF101012); "blue_white" -> Color(0xFFF0F6FF); else -> Color(0xFFFFF5F5) }
+private val Ink: Color get() = if (appTheme == "black_red") Color(0xFFF5F5F5) else Color(0xFF20232A)
 private const val WIFI_PORT = 43821
 private const val SERVICE_NAME = "SENDRO"
 private const val NOTIFICATION_CHANNEL_ID = "sendro_transfers"
@@ -128,6 +131,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         createNotificationChannel()
         transferHistory = loadTransferHistory()
+        appTheme = getSharedPreferences("sendro_profile", MODE_PRIVATE).getString("theme", "white_red") ?: "white_red"
         setContent { SendroScreen() }
     }
 
