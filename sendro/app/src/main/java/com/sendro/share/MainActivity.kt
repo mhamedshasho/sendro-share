@@ -290,7 +290,7 @@ class MainActivity : ComponentActivity() {
                 wifiServer = server
                 registerWifiService(server.localPort)
                 onStatus("Wi-Fi ready · " + localIp() + ":" + WIFI_PORT + " · SENDRO discovery active")
-                while (!server.isClosed) {
+                while (true) {
                     val client = server.accept()
                     try { onStatus("Received: ${receiveFrom(client)}") }
                     catch (e: Exception) { onStatus("Receive failed: ${e.localizedMessage ?: "unknown error"}") }
@@ -308,7 +308,7 @@ class MainActivity : ComponentActivity() {
                 val server = bt.listenUsingRfcommWithServiceRecord(SERVICE_NAME, SPP_UUID)
                 bluetoothServer = server
                 onStatus("Bluetooth receiver is ready · pair devices in Android settings")
-                while (!server.isClosed) {
+                while (true) {
                     val client = server.accept()
                     try {
                         val input = DataInputStream(BufferedInputStream(client.inputStream))
