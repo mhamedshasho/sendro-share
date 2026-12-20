@@ -24,6 +24,7 @@ import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /** Owns incoming sockets independently of MainActivity. Requests are rejected unless explicitly approved. */
 class ReceiverForegroundService : Service() {
@@ -36,6 +37,7 @@ class ReceiverForegroundService : Service() {
     private val nsdManager by lazy { getSystemService(NsdManager::class.java) }
     @Volatile private var nsdRegistration: NsdManager.RegistrationListener? = null
     private val bluetoothRunning = AtomicBoolean(false)
+    private val approvalSequence = AtomicLong(0)
     private val fileStore by lazy { IncomingFileStore(applicationContext) }
     private val history by lazy { TransferHistoryRepository(applicationContext) }
     private val handler by lazy {
@@ -48,6 +50,7 @@ class ReceiverForegroundService : Service() {
     }
 
     private data class PendingDecision(
+        val id: Long,
         val latch: CountDownLatch = CountDownLatch(1),
         val accepted: AtomicBoolean = AtomicBoolean(false)
     )
@@ -60,8 +63,8 @@ class ReceiverForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> { stopReceiver(); return START_NOT_STICKY }
-            ACTION_ACCEPT -> { pendingDecision?.let { it.accepted.set(true); it.latch.countDown() }; return START_NOT_STICKY }
-            ACTION_REJECT -> { pendingDecision?.let { it.accepted.set(false); it.latch.countDown() }; return START_NOT_STICKY }
+            ACTION_ACCEPT -> { resolveApproval(intent, accepted = true); return START_NOT_STICKY }
+            ACTION_REJECT -> { resolveApproval(intent, accepted = false); return START_NOT_STICKY }
         }
 
         val notification = buildStatusNotification("جاهز لاستقبال الملفات")
@@ -180,18 +183,32 @@ class ReceiverForegroundService : Service() {
         }, "SENDRO-Bluetooth-Receiver").start()
     }
 
+    private fun resolveApproval(intent: Intent, accepted: Boolean) {
+        val requestId = intent.getLongExtra(EXTRA_REQUEST_ID, -1L)
+        synchronized(this) {
+            val current = pendingDecision
+            if (current != null && current.id == requestId) {
+                current.accepted.set(accepted)
+                current.latch.countDown()
+            }
+        }
+    }
+
     private fun awaitIncomingApproval(name: String, size: Long): Boolean {
-        val decision = PendingDecision()
+        val decision = PendingDecision(id = approvalSequence.incrementAndGet())
         synchronized(this) {
             if (pendingDecision != null) return false
             pendingDecision = decision
         }
-        val accept = PendingIntent.getService(this, REQUEST_ACCEPT_CODE,
-            Intent(this, ReceiverForegroundService::class.java).setAction(ACTION_ACCEPT),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val reject = PendingIntent.getService(this, REQUEST_REJECT_CODE,
-            Intent(this, ReceiverForegroundService::class.java).setAction(ACTION_REJECT),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val requestCode = (decision.id % Int.MAX_VALUE).toInt()
+        val acceptIntent = Intent(this, ReceiverForegroundService::class.java)
+            .setAction(ACTION_ACCEPT).putExtra(EXTRA_REQUEST_ID, decision.id)
+        val rejectIntent = Intent(this, ReceiverForegroundService::class.java)
+            .setAction(ACTION_REJECT).putExtra(EXTRA_REQUEST_ID, decision.id)
+        val accept = PendingIntent.getService(this, requestCode * 2,
+            acceptIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val reject = PendingIntent.getService(this, requestCode * 2 + 1,
+            rejectIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val request = NotificationCompat.Builder(this, REQUEST_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle("طلب استقبال ملف")
@@ -296,13 +313,12 @@ class ReceiverForegroundService : Service() {
         const val ACTION_REJECT = "com.sendro.share.REJECT_INCOMING"
         const val ACTION_STATUS_UPDATE = "com.sendro.share.RECEIVER_STATUS_UPDATE"
         const val EXTRA_STATUS = "status"
+        private const val EXTRA_REQUEST_ID = "approval_request_id"
         private const val CHANNEL_ID = "sendro_receiver_service"
         private const val REQUEST_CHANNEL_ID = "sendro_incoming_requests"
         private const val NOTIFICATION_ID = 4201
         private const val REQUEST_NOTIFICATION_ID = 4202
         private const val STOP_CODE = 4203
-        private const val REQUEST_ACCEPT_CODE = 4204
-        private const val REQUEST_REJECT_CODE = 4205
         private const val WIFI_PORT = 43821
         private const val SERVICE_NAME = "SENDRO"
     }
