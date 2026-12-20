@@ -59,22 +59,8 @@ internal class IncomingFileStore(context: Context) {
     private fun writeAndVerify(uri: Uri, size: Long, input: DataInputStream) {
         val expectedDigest = ByteArray(32)
         input.readFully(expectedDigest)
-        val digest = MessageDigest.getInstance("SHA-256")
         resolver.openOutputStream(uri)?.use { output ->
-            val buffer = ByteArray(64 * 1024)
-            var remaining = size
-            while (remaining > 0) {
-                val count = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
-                if (count < 0) throw IOException("Transfer ended unexpectedly")
-                digest.update(buffer, 0, count)
-                output.write(buffer, 0, count)
-                remaining -= count
-            }
-            output.flush()
+            copyAndVerifyIncomingPayload(input, output, size, expectedDigest)
         } ?: throw IOException("Could not open destination")
-
-        if (!MessageDigest.isEqual(expectedDigest, digest.digest())) {
-            throw IOException("File integrity check failed (SHA-256 mismatch)")
-        }
     }
 }
