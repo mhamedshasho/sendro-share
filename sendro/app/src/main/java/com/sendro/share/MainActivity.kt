@@ -488,8 +488,8 @@ class MainActivity : ComponentActivity() {
                             temp
                         }
                     }
-                    selectedFiles = files
-                    status = "Selected ${files.size} file(s)"
+                    selectedFiles = selectedFiles + files
+                    status = "تمت إضافة ${files.size} ملف/ملفات إلى قائمة الإرسال"
                 } catch (e: Exception) { status = "Could not open selection: ${e.localizedMessage}" }
             }
         }
