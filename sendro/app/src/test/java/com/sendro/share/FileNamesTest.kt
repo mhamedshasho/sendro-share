@@ -54,6 +54,69 @@ class FileNamesTest {
         }
     }
 
+    @Test fun readsValidIncomingTransferHeader() {
+        val name = "تقرير.pdf".toByteArray(Charsets.UTF_8)
+        val bytes = java.io.ByteArrayOutputStream().also { buffer ->
+            java.io.DataOutputStream(buffer).apply {
+                writeInt(name.size)
+                write(name)
+                writeLong(1234L)
+            }
+        }.toByteArray()
+
+        val header = readIncomingTransferHeader(java.io.DataInputStream(bytes.inputStream()))
+        assertEquals("تقرير.pdf", header.name)
+        assertEquals(1234L, header.size)
+    }
+
+    @Test fun rejectsIncomingHeaderWithInvalidNameLength() {
+        val bytes = java.io.ByteArrayOutputStream().also { buffer ->
+            java.io.DataOutputStream(buffer).writeInt(513)
+        }.toByteArray()
+        org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+            readIncomingTransferHeader(java.io.DataInputStream(bytes.inputStream()))
+        }
+    }
+
+    @Test fun rejectsIncomingHeaderWithMalformedUtf8() {
+        val bytes = java.io.ByteArrayOutputStream().also { buffer ->
+            java.io.DataOutputStream(buffer).apply {
+                writeInt(2)
+                write(byteArrayOf(0xC3.toByte(), 0x28))
+                writeLong(1L)
+            }
+        }.toByteArray()
+        org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+            readIncomingTransferHeader(java.io.DataInputStream(bytes.inputStream()))
+        }
+    }
+
+    @Test fun rejectsIncomingHeaderWithNegativeSize() {
+        val name = "file.txt".toByteArray(Charsets.UTF_8)
+        val bytes = java.io.ByteArrayOutputStream().also { buffer ->
+            java.io.DataOutputStream(buffer).apply {
+                writeInt(name.size)
+                write(name)
+                writeLong(-1L)
+            }
+        }.toByteArray()
+        org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+            readIncomingTransferHeader(java.io.DataInputStream(bytes.inputStream()))
+        }
+    }
+
+    @Test fun rejectsTruncatedIncomingHeader() {
+        val bytes = java.io.ByteArrayOutputStream().also { buffer ->
+            java.io.DataOutputStream(buffer).apply {
+                writeInt(4)
+                write(byteArrayOf(0x61, 0x62))
+            }
+        }.toByteArray()
+        org.junit.Assert.assertThrows(java.io.EOFException::class.java) {
+            readIncomingTransferHeader(java.io.DataInputStream(bytes.inputStream()))
+        }
+    }
+
     @Test fun rejectsNegativeFileSize() {
         org.junit.Assert.assertFalse(canFitIncomingFile(-1, 1024L * 1024L * 1024L))
     }
