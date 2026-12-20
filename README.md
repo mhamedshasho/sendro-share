@@ -4,6 +4,14 @@ SENDRO is a lightweight, ad-free Android file-sharing app. It transfers files di
 
 > **Project status:** Android development is active. Windows support is planned, not implemented yet. Real-device interoperability and performance still require manual testing.
 
+## Downloads and releases
+
+- [Latest Android preview APK](https://github.com/mhamedshasho/sendro-share/releases/tag/sendro-latest) — this rolling link is updated after a successful CI build.
+- [All versioned releases](https://github.com/mhamedshasho/sendro-share/releases) — each successful build receives its own version tag and release notes.
+- [Release notes](RELEASE_NOTES.md) — features, requirements, known limitations, and signing status for the current preview.
+
+Every published APK is currently a testing build signed with the debug key. It is not a production-signed release.
+
 ## Current Android features
 
 - Send multiple files over local Wi-Fi using a direct TCP connection.
