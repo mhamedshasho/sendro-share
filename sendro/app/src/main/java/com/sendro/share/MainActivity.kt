@@ -261,7 +261,14 @@ class MainActivity : ComponentActivity() {
                 throw IOException("Receiver declined or approval timed out")
             }
             DataOutputStream(it.getOutputStream()).apply { writeByte(1); flush() }
-            return saveIncoming(name, size, input)
+            try {
+                val savedName = saveIncoming(name, size, input)
+                DataOutputStream(it.getOutputStream()).apply { writeByte(1); flush() }
+                return savedName
+            } catch (e: Exception) {
+                try { DataOutputStream(it.getOutputStream()).apply { writeByte(0); flush() } } catch (_: Exception) { }
+                throw e
+            }
         }
     }
 
@@ -364,7 +371,14 @@ class MainActivity : ComponentActivity() {
                             throw IOException("Receiver declined or approval timed out")
                         }
                         DataOutputStream(client.outputStream).apply { writeByte(1); flush() }
-                        onStatus("Received: ${saveIncoming(name, size, input)}")
+                        try {
+                            val savedName = saveIncoming(name, size, input)
+                            DataOutputStream(client.outputStream).apply { writeByte(1); flush() }
+                            onStatus("Received: $savedName")
+                        } catch (e: Exception) {
+                            try { DataOutputStream(client.outputStream).apply { writeByte(0); flush() } } catch (_: Exception) { }
+                            throw e
+                        }
                     } catch (e: Exception) { onStatus("Bluetooth receive failed: ${e.localizedMessage ?: "error"}") }
                     finally { try { client.close() } catch (_: Exception) {} }
                 }
@@ -444,6 +458,10 @@ class MainActivity : ComponentActivity() {
             }
         }
         out.flush()
+        val completed = try { response.readUnsignedByte() } catch (e: Exception) {
+            throw IOException("Receiver did not confirm that the file was saved and verified", e)
+        }
+        if (completed != 1) throw IOException("Receiver could not save or verify the file")
     }
 
     @Composable
