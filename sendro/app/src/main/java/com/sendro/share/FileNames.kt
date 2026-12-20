@@ -1,6 +1,8 @@
 package com.sendro.share
 
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
 
 internal fun sanitizeIncomingName(name: String): String {
     val candidate = File(name).name.replace(Regex("[^A-Za-z0-9._ -]"), "_").take(120)
@@ -20,4 +22,15 @@ internal fun encodeTransferFileName(name: String): ByteArray {
         "File name must contain between 1 and 512 UTF-8 bytes"
     }
     return encoded
+}
+
+internal fun decodeTransferFileName(bytes: ByteArray): String {
+    require(bytes.isNotEmpty() && bytes.size <= 512) {
+        "File name must contain between 1 and 512 UTF-8 bytes"
+    }
+    return Charsets.UTF_8.newDecoder()
+        .onMalformedInput(CodingErrorAction.REPORT)
+        .onUnmappableCharacter(CodingErrorAction.REPORT)
+        .decode(ByteBuffer.wrap(bytes))
+        .toString()
 }
