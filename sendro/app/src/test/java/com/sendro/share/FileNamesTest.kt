@@ -8,6 +8,22 @@ class FileNamesTest {
     @Test fun replacesUnsupportedCharacters() { assertEquals("my_file_.txt", sanitizeIncomingName("my:file?.txt")) }
     @Test fun suppliesFallbackForBlankName() { assertEquals("received_file", sanitizeIncomingName("../")) }
 
+    @Test fun encodesUnicodeFileNamesAsUtf8() {
+        assertEquals("ملف.txt", String(encodeTransferFileName("ملف.txt"), Charsets.UTF_8))
+    }
+
+    @Test fun rejectsFileNamesLongerThanProtocolLimit() {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            encodeTransferFileName("a".repeat(513))
+        }
+    }
+
+    @Test fun rejectsEmptyFileNames() {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            encodeTransferFileName("")
+        }
+    }
+
     @Test fun rejectsNegativeFileSize() {
         org.junit.Assert.assertFalse(canFitIncomingFile(-1, 1024L * 1024L * 1024L))
     }
