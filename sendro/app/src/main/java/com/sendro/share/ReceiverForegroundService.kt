@@ -116,7 +116,9 @@ class ReceiverForegroundService : Service() {
                 nsdRegistration = null
                 wifiServer = null
                 wifiRunning.set(false)
-                publishStatus(if (bluetoothRunning.get()) "استقبال Bluetooth يعمل" else "تم إيقاف استقبال Wi-Fi")
+                sendBroadcast(Intent(ACTION_STATUS_UPDATE).setPackage(packageName)
+                    .putExtra(EXTRA_STATUS, if (bluetoothRunning.get()) "استقبال Bluetooth يعمل" else "تم إيقاف استقبال Wi-Fi")
+                    .putExtra(EXTRA_RECEIVER_RUNNING, bluetoothRunning.get()))
                 if (!bluetoothRunning.get()) stopSelf()
             }
         }, "SENDRO-WiFi-Receiver").start()
@@ -179,7 +181,9 @@ class ReceiverForegroundService : Service() {
             } finally {
                 bluetoothServer = null
                 bluetoothRunning.set(false)
-                publishStatus(if (wifiRunning.get()) "استقبال Wi-Fi يعمل · المنفذ $WIFI_PORT" else "تم إيقاف استقبال Bluetooth")
+                sendBroadcast(Intent(ACTION_STATUS_UPDATE).setPackage(packageName)
+                    .putExtra(EXTRA_STATUS, if (wifiRunning.get()) "استقبال Wi-Fi يعمل · المنفذ $WIFI_PORT" else "تم إيقاف استقبال Bluetooth")
+                    .putExtra(EXTRA_RECEIVER_RUNNING, wifiRunning.get()))
                 if (!wifiRunning.get()) stopSelf()
             }
         }, "SENDRO-Bluetooth-Receiver").start()
