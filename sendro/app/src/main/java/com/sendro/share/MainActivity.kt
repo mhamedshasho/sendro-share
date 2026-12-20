@@ -890,8 +890,10 @@ class MainActivity : ComponentActivity() {
                         Spacer(Modifier.height(5.dp)); Text(status, color = Ink, fontSize = 13.sp)
                     }
                     }
-                    if (activeTab == "home") {
+                    if (activeTab == "history") {
                     CardBlock {
+                        Text("الملفات المرسلة والمستلمة", color = Forest, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text("سجل آخر 30 عملية نقل. الملفات المستلمة تحفظ في Downloads/SENDRO.", color = Color.Gray, fontSize = 12.sp)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1008,6 +1010,37 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        }
+        if (showSettings) {
+            AlertDialog(
+                onDismissRequest = { showSettings = false },
+                title = { Text("إعدادات SENDRO", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("الحساب المحلي", color = Forest, fontWeight = FontWeight.Bold)
+                        Text("اسم الجهاز الذي سيظهر للأجهزة القريبة.", color = Color.Gray, fontSize = 12.sp)
+                        OutlinedTextField(value = editProfileName, onValueChange = { editProfileName = it.take(28) }, label = { Text("اسم الجهاز") }, singleLine = true)
+                        Text("المظهر", color = Forest, fontWeight = FontWeight.Bold)
+                        listOf("black_red" to "أسود وأحمر", "white_red" to "أبيض وأحمر", "blue_white" to "أزرق وأبيض").forEach { (key, label) ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = appTheme == key, onClick = {
+                                    appTheme = key
+                                    profilePrefs.edit().putString("theme", key).apply()
+                                })
+                                Text(label, color = Ink)
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        profileName = editProfileName.trim().ifBlank { Build.MODEL ?: "جهازي" }
+                        profilePrefs.edit().putString("name", profileName).apply()
+                        showSettings = false
+                    }) { Text("حفظ") }
+                },
+                dismissButton = { TextButton(onClick = { showSettings = false }) { Text("إلغاء") } }
+            )
         }
     }
 
