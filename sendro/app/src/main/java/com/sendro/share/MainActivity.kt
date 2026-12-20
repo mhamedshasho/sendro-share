@@ -461,6 +461,7 @@ class MainActivity : ComponentActivity() {
         var selectedFiles by remember { mutableStateOf<List<File>>(emptyList()) }
         var paired by remember { mutableStateOf<List<BluetoothDevice>>(emptyList()) }
         var nearbyPeers by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+        var isDiscovering by remember { mutableStateOf(false) }
         var installedApps by remember { mutableStateOf<List<ApplicationInfo>>(emptyList()) }
         var showAppsDialog by remember { mutableStateOf(false) }
                 var showDevices by remember { mutableStateOf(false) }
@@ -504,8 +505,13 @@ class MainActivity : ComponentActivity() {
             }
         }
         val nearbyWifiPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) discoverNearby { peers -> runOnUiThread { nearbyPeers = peers } }
-            else status = "Nearby Wi-Fi permission is needed for device discovery"
+            if (granted) {
+                isDiscovering = true
+                discoverNearby { peers -> runOnUiThread { nearbyPeers = peers } }
+            } else {
+                isDiscovering = false
+                status = "يلزم السماح بالوصول إلى أجهزة Wi-Fi القريبة للبحث"
+            }
         }
         val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
             if (result.values.all { it }) status = "Bluetooth permission granted" else status = "Bluetooth permission is required for Bluetooth transfers"
@@ -637,12 +643,37 @@ class MainActivity : ComponentActivity() {
 
                         OutlinedButton(onClick = { folderPicker.launch(null) }, modifier = Modifier.fillMaxWidth()) { Text("إضافة مجلد كامل") }
                         OutlinedTextField(value = ip, onValueChange = { ip = it }, modifier = Modifier.fillMaxWidth(), label = { Text("عنوان IP لجهاز الاستقبال") }, placeholder = { Text("192.168.1.20") }, singleLine = true, shape = RoundedCornerShape(14.dp))
-                        OutlinedButton(onClick = {
-                            status = "Searching for nearby SENDRO devices on this Wi-Fi..."
-                            if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.NEARBY_WIFI_DEVICES) != PackageManager.PERMISSION_GRANTED) {
-                                nearbyWifiPermission.launch(Manifest.permission.NEARBY_WIFI_DEVICES)
-                            } else discoverNearby { peers -> runOnUiThread { nearbyPeers = peers } }
-                        }, modifier = Modifier.fillMaxWidth()) { Text("البحث عن أجهزة SENDRO القريبة") }
+                        OutlinedButton(
+                            onClick = {
+                                if (isDiscovering) {
+                                    stopNearbyDiscovery()
+                                    isDiscovering = false
+                                    status = "تم إيقاف البحث عن الأجهزة القريبة"
+                                } else {
+                                    nearbyPeers = emptyList()
+                                    isDiscovering = true
+                                    status = "جارٍ البحث عن أجهزة SENDRO على شبكة Wi-Fi نفسها..."
+                                    if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.NEARBY_WIFI_DEVICES) != PackageManager.PERMISSION_GRANTED) {
+                                        nearbyWifiPermission.launch(Manifest.permission.NEARBY_WIFI_DEVICES)
+                                    } else discoverNearby { peers -> runOnUiThread { nearbyPeers = peers } }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (isDiscovering) "إيقاف البحث" else "البحث عن أجهزة SENDRO القريبة")
+                        }
+                        if (isDiscovering) {
+                            Row(
+                                Modifier.fillMaxWidth().background(Canvas, RoundedCornerShape(12.dp)).padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                Text("نبحث عن الأجهزة التي تشغّل SENDRO على شبكة Wi-Fi نفسها...", color = Ink, fontSize = 12.sp)
+                            }
+                        } else if (nearbyPeers.isEmpty()) {
+                            Text("لم يتم اختيار جهاز بعد. تأكد أن الجهاز الآخر يشغّل استقبال Wi-Fi.", color = Color.Gray, fontSize = 11.sp)
+                        }
                         if (nearbyPeers.isNotEmpty()) {
                             Text("الأجهزة المتاحة · " + nearbyPeers.size, color = Green, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             nearbyPeers.forEach { peer ->
