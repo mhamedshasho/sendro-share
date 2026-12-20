@@ -331,6 +331,7 @@ class MainActivity : ComponentActivity() {
                 onStatus("Wi-Fi ready · " + localIp() + ":" + WIFI_PORT + " · SENDRO discovery active")
                 while (true) {
                     val client = server.accept()
+                    client.soTimeout = 65_000
                     try { onStatus("Received: ${receiveFrom(client)}") }
                     catch (e: Exception) { onStatus("Receive failed: ${e.localizedMessage ?: "unknown error"}") }
                 }
@@ -376,6 +377,7 @@ class MainActivity : ComponentActivity() {
             try {
                 Socket().use { socket ->
                     socket.connect(java.net.InetSocketAddress(host, WIFI_PORT), 8000)
+                    socket.soTimeout = 65_000
                     writeFile(file, DataOutputStream(BufferedOutputStream(socket.getOutputStream())), DataInputStream(BufferedInputStream(socket.getInputStream())))
                 }
                 onStatus("Sent successfully: ${file.name}")
@@ -415,10 +417,12 @@ class MainActivity : ComponentActivity() {
         val digest = MessageDigest.getInstance("SHA-256")
         FileInputStream(file).use { input ->
             val buffer = ByteArray(64 * 1024)
-            while (true) {
-                val n = input.read(buffer)
-                if (n < 0) break
+            var remaining = total
+            while (remaining > 0) {
+                val n = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                if (n < 0) throw IOException("File changed or ended while calculating its checksum")
                 digest.update(buffer, 0, n)
+                remaining -= n
             }
         }
         out.write(digest.digest())
@@ -426,11 +430,13 @@ class MainActivity : ComponentActivity() {
         val startedAt = System.nanoTime()
         FileInputStream(file).use { input ->
             val buffer = ByteArray(64 * 1024)
-            while (true) {
-                val n = input.read(buffer)
-                if (n < 0) break
+            var remaining = total
+            while (remaining > 0) {
+                val n = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                if (n < 0) throw IOException("File changed or ended during transfer")
                 out.write(buffer, 0, n)
                 sent += n
+                remaining -= n
                 val elapsed = ((System.nanoTime() - startedAt) / 1_000_000_000.0).coerceAtLeast(0.001)
                 onProgress(sent, total, (sent / elapsed).toLong())
             }
@@ -561,6 +567,7 @@ class MainActivity : ComponentActivity() {
                                             try {
                                                 socket.use {
                                                     it.connect(java.net.InetSocketAddress(ip.trim(), WIFI_PORT), 8000)
+                                                    it.soTimeout = 65_000
                                                     writeFile(file, DataOutputStream(BufferedOutputStream(it.getOutputStream())), DataInputStream(BufferedInputStream(it.getInputStream()))) { sent, total, speed ->
                                                         runOnUiThread {
                                                             transferProgress = (index.toFloat() + if (total > 0) sent.toFloat() / total else 1f) / files.size
