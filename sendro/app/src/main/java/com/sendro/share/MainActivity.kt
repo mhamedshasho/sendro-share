@@ -371,6 +371,10 @@ class MainActivity : ComponentActivity() {
                 } catch (e: Exception) { status = "Could not archive folder: ${e.localizedMessage}" }
             }
         }
+        val nearbyWifiPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) discoverNearby { peers -> runOnUiThread { nearbyPeers = peers } }
+            else status = "Nearby Wi-Fi permission is needed for device discovery"
+        }
         val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
             if (result.values.all { it }) status = "Bluetooth permission granted" else status = "Bluetooth permission is required for Bluetooth transfers"
         }
@@ -399,8 +403,10 @@ class MainActivity : ComponentActivity() {
                         if (selectedFiles.isNotEmpty()) Text("${selectedFiles.size} ملف/ملفات محددة", color = Ink, fontSize = 12.sp)
                         OutlinedButton(onClick = { folderPicker.launch(null) }, modifier = Modifier.fillMaxWidth()) { Text("إضافة مجلد كامل") }
                         OutlinedTextField(value = ip, onValueChange = { ip = it }, modifier = Modifier.fillMaxWidth(), label = { Text("عنوان IP لجهاز الاستقبال") }, placeholder = { Text("192.168.1.20") }, singleLine = true, shape = RoundedCornerShape(14.dp))                        OutlinedButton(onClick = {
-                            discoverNearby { peers -> runOnUiThread { nearbyPeers = peers } }
                             status = "Searching for nearby SENDRO devices on this Wi-Fi..."
+                            if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.NEARBY_WIFI_DEVICES) != PackageManager.PERMISSION_GRANTED) {
+                                nearbyWifiPermission.launch(Manifest.permission.NEARBY_WIFI_DEVICES)
+                            } else discoverNearby { peers -> runOnUiThread { nearbyPeers = peers } }
                         }, modifier = Modifier.fillMaxWidth()) { Text("البحث عن أجهزة SENDRO القريبة") }
                         if (nearbyPeers.isNotEmpty()) {
                             Text("أجهزة SENDRO المكتشفة", color = Green, fontSize = 12.sp, fontWeight = FontWeight.Bold)
