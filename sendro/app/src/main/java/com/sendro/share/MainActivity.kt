@@ -85,6 +85,8 @@ class MainActivity : ComponentActivity() {
     @Volatile private var activeBluetoothSocket: BluetoothSocket? = null
     private var wifiServer: ServerSocket? = null
     private var bluetoothServer: BluetoothServerSocket? = null
+    private val wifiReceiverActive = AtomicBoolean(false)
+    private val bluetoothReceiverActive = AtomicBoolean(false)
     private val adapter: BluetoothAdapter? get() = BluetoothAdapter.getDefaultAdapter()
     private val nsdManager: NsdManager by lazy { getSystemService(NsdManager::class.java) }
     private var nsdRegistration: NsdManager.RegistrationListener? = null
@@ -347,7 +349,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startWifiReceiver(onStatus: (String) -> Unit) {
-        if (wifiServer != null) { onStatus("Wi-Fi receiver is already running"); return }
+        if (!wifiReceiverActive.compareAndSet(false, true)) {
+            onStatus("Wi-Fi receiver is already running")
+            return
+        }
         Thread {
             try {
                 val server = ServerSocket(WIFI_PORT)
@@ -360,13 +365,20 @@ class MainActivity : ComponentActivity() {
                     catch (e: Exception) { onStatus("Receive failed: ${e.localizedMessage ?: "unknown error"}") }
                 }
             } catch (e: Exception) { onStatus("Wi-Fi receiver stopped: ${e.localizedMessage ?: "error"}") }
-            finally { wifiServer = null }
+            finally {
+                wifiServer = null
+                wifiReceiverActive.set(false)
+            }
         }.start()
     }
 
     private fun startBluetoothReceiver(onStatus: (String) -> Unit) {
         if (!hasBluetoothConnect()) { onStatus("Allow Bluetooth permission first"); return }
         val bt = adapter ?: run { onStatus("Bluetooth is not available on this device"); return }
+        if (!bluetoothReceiverActive.compareAndSet(false, true)) {
+            onStatus("Bluetooth receiver is already running")
+            return
+        }
         Thread {
             try {
                 val server = bt.listenUsingRfcommWithServiceRecord(SERVICE_NAME, SPP_UUID)
@@ -404,7 +416,10 @@ class MainActivity : ComponentActivity() {
                     finally { try { client.close() } catch (_: Exception) {} }
                 }
             } catch (e: Exception) { onStatus("Bluetooth receiver stopped: ${e.localizedMessage ?: "error"}") }
-            finally { bluetoothServer = null }
+            finally {
+                bluetoothServer = null
+                bluetoothReceiverActive.set(false)
+            }
         }.start()
     }
 
