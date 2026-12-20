@@ -559,7 +559,43 @@ class MainActivity : ComponentActivity() {
                     CardBlock {
                         Button(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(15.dp)) { Text(if (selectedFiles.isEmpty()) "اختر ملفات" else "إضافة ملفات") }
                         if (selectedFiles.isNotEmpty()) {
-                            Text("${selectedFiles.size} ملف/ملفات محددة", color = Ink, fontSize = 12.sp)
+                            Text("${selectedFiles.size} ملف/ملفات محددة", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            selectedFiles.forEachIndexed { index, file ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().background(Canvas, RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    val extension = file.extension.lowercase()
+                                    val fileIcon = when (extension) {
+                                        "jpg", "jpeg", "png", "webp", "gif" -> "🖼️"
+                                        "mp4", "mkv", "mov", "webm" -> "🎬"
+                                        "mp3", "wav", "m4a", "ogg" -> "🎵"
+                                        "apk", "aab" -> "📱"
+                                        "zip", "rar", "7z" -> "🗜️"
+                                        else -> "📄"
+                                    }
+                                    Text(fileIcon, fontSize = 20.sp)
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(file.name, color = Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                        Text(android.text.format.Formatter.formatFileSize(this@MainActivity, file.length()), color = Color.Gray, fontSize = 10.sp)
+                                    }
+                                    TextButton(
+                                        enabled = !isTransferring,
+                                        onClick = {
+                                            selectedFiles = selectedFiles.filterIndexed { itemIndex, _ -> itemIndex != index }
+                                            scope.launch {
+                                                withContext(Dispatchers.IO) {
+                                                    try {
+                                                        val cacheRoot = cacheDir.canonicalPath + File.separator
+                                                        if (file.canonicalPath.startsWith(cacheRoot)) file.delete()
+                                                    } catch (_: Exception) { }
+                                                }
+                                            }
+                                        }
+                                    ) { Text("إزالة", color = Color(0xFFB04438), fontSize = 11.sp) }
+                                }
+                            }
                             TextButton(
                                 enabled = !isTransferring,
                                 onClick = {
