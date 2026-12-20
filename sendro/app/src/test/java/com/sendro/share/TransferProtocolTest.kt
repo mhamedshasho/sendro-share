@@ -45,6 +45,25 @@ class TransferProtocolTest {
         assertEquals(maximumName, parsed.name)
     }
 
+    @Test fun acceptsMultibyteFileNameAt512ByteLimit() {
+        val maximumUtf8Name = "é".repeat(256)
+        val encoded = maximumUtf8Name.toByteArray(Charsets.UTF_8)
+        assertEquals(512, encoded.size)
+
+        val parsed = readIncomingTransferHeader(header(encoded))
+        assertEquals(maximumUtf8Name, parsed.name)
+    }
+
+    @Test fun rejectsMultibyteFileNameAbove512ByteLimit() {
+        val oversizedUtf8Name = "€".repeat(171)
+        val encoded = oversizedUtf8Name.toByteArray(Charsets.UTF_8)
+        assertEquals(513, encoded.size)
+
+        assertThrows(IOException::class.java) {
+            readIncomingTransferHeader(header(encoded))
+        }
+    }
+
     @Test fun rejectsNegativeFileNameLength() {
         val bytes = ByteArrayOutputStream().also { buffer ->
             DataOutputStream(buffer).writeInt(-1)
