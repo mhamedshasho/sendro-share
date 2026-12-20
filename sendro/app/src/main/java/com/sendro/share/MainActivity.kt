@@ -234,22 +234,27 @@ class MainActivity : ComponentActivity() {
         ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
 
     private fun localIp(): String {
+        val fallback = "Connect to the same Wi-Fi network"
         return try {
-            val interfaces = java.net.NetworkInterface.getNetworkInterfaces()
-            while (interfaces.hasMoreElements()) {
-                val network = interfaces.nextElement()
-                if (!network.isUp || network.isLoopback) continue
-                val addresses = network.inetAddresses
-                while (addresses.hasMoreElements()) {
-                    val address = addresses.nextElement()
-                    if (address is java.net.Inet4Address && !address.isLoopbackAddress &&
-                        (network.name.startsWith("wlan") || network.name.startsWith("ap") || network.name.startsWith("swlan"))) {
-                        return address.hostAddress ?: "Connect to the same Wi-Fi network"
-                    }
+            val connectivity = getSystemService(ConnectivityManager::class.java)
+            val candidates = connectivity.allNetworks.mapNotNull { network ->
+                val capabilities = connectivity.getNetworkCapabilities(network) ?: return@mapNotNull null
+                val priority = when {
+                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> 0
+                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> 1
+                    else -> return@mapNotNull null
                 }
+                val address = connectivity.getLinkProperties(network)?.linkAddresses
+                    ?.asSequence()
+                    ?.map { it.address }
+                    ?.filterIsInstance<java.net.Inet4Address>()
+                    ?.firstOrNull { it.isSiteLocalAddress && !it.isLoopbackAddress && !it.isMulticastAddress }
+                address?.hostAddress?.let { priority to it }
             }
-            "Connect to the same Wi-Fi network"
-        } catch (_: Exception) { "Connect to the same Wi-Fi network" }
+            candidates.minByOrNull { it.first }?.second ?: fallback
+        } catch (_: Exception) {
+            fallback
+        }
     }
 
     private fun exportInstalledApp(app: ApplicationInfo): File {
