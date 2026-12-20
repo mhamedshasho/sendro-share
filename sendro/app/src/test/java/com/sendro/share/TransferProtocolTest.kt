@@ -64,6 +64,61 @@ class TransferProtocolTest {
         }
     }
 
+    @Test fun issuesUrlSafe256BitPairingToken() {
+        val token = PairingTokenVault().issue()
+        org.junit.Assert.assertEquals(43, token.length)
+        org.junit.Assert.assertTrue(token.matches(Regex("[A-Za-z0-9_-]+")))
+    }
+
+    @Test fun pairingTokenCanBeConsumedOnlyOnce() {
+        val vault = PairingTokenVault()
+        val token = vault.issue()
+
+        org.junit.Assert.assertTrue(vault.consume(token))
+        org.junit.Assert.assertFalse(vault.consume(token))
+    }
+
+    @Test fun rejectsWrongTokenWithoutConsumingCorrectToken() {
+        val vault = PairingTokenVault()
+        val token = vault.issue()
+
+        org.junit.Assert.assertFalse(vault.consume("not-the-token"))
+        org.junit.Assert.assertTrue(vault.consume(token))
+    }
+
+    @Test fun rejectsExpiredPairingToken() {
+        var now = 1_000L
+        val vault = PairingTokenVault(lifetimeMillis = 2_000L, nowMillis = { now })
+        val token = vault.issue()
+        now += 2_000L
+
+        org.junit.Assert.assertFalse(vault.consume(token))
+        org.junit.Assert.assertFalse(vault.consume(token))
+    }
+
+    @Test fun issuingNewPairingTokenInvalidatesPreviousToken() {
+        val vault = PairingTokenVault()
+        val oldToken = vault.issue()
+        val newToken = vault.issue()
+
+        org.junit.Assert.assertFalse(vault.consume(oldToken))
+        org.junit.Assert.assertTrue(vault.consume(newToken))
+    }
+
+    @Test fun clearInvalidatesOutstandingPairingToken() {
+        val vault = PairingTokenVault()
+        val token = vault.issue()
+        vault.clear()
+
+        org.junit.Assert.assertFalse(vault.consume(token))
+    }
+
+    @Test fun rejectsInvalidPairingTokenLifetime() {
+        assertThrows(IllegalArgumentException::class.java) {
+            PairingTokenVault(lifetimeMillis = 120_001L)
+        }
+    }
+
     @Test fun rejectsNegativeFileNameLength() {
         val bytes = ByteArrayOutputStream().also { buffer ->
             DataOutputStream(buffer).writeInt(-1)
