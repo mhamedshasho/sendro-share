@@ -1,6 +1,5 @@
 package com.sendro.share
 
-import java.io.File
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 
