@@ -5,7 +5,12 @@ import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 
 internal fun sanitizeIncomingName(name: String): String {
-    val candidate = File(name).name.replace(Regex("[^A-Za-z0-9._ -]"), "_").take(120)
+    // Treat both separator styles as path boundaries, regardless of the sender OS.
+    val leafName = name.substringAfterLast('/').substringAfterLast('\\')
+    val candidate = leafName
+        .replace(Regex("[^\\p{L}\\p{N}._ -]"), "_")
+        .trim()
+        .take(120)
     return candidate.takeUnless { it.isBlank() || it == "." || it == ".." } ?: "received_file"
 }
 
