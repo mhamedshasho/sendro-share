@@ -24,7 +24,10 @@ SENDRO is a lightweight, ad-free Android file-sharing app. It transfers files di
 - Android 10 (API 29) or newer.
 - Wi-Fi transfers: both devices must be reachable on the same local network. Some guest networks and access points isolate clients and prevent direct transfers.
 - Bluetooth transfers: Bluetooth must be available and the devices must be paired in Android settings.
-- The receiver must keep SENDRO running while receiving. Background receiving is not yet managed by a dedicated foreground service.
+- The receiver starts a foreground service from SENDRO and can move the app UI to the background while listening. Each incoming file still requires an explicit Accept or Reject action in the notification; approval times out and rejects by default.
+- Notification permission is required for actionable background approval on Android 13 and newer. If notifications are disabled, SENDRO asks the user to enable them before starting the receiver.
+- Android 15 applies a system time budget to `dataSync` foreground services (up to six hours in a 24-hour period). SENDRO stops its receiver cleanly when the OS signals that limit; this is not an unlimited always-on service.
+- Background listener behavior, notification actions, device-specific battery restrictions, and Wi-Fi/Bluetooth reliability still require real-device testing.
 
 ## Build from source
 
@@ -65,14 +68,14 @@ sendro/app/build/outputs/apk/debug/app-debug.apk
 - **Peers are not cryptographically authenticated.** Approval is a user consent step, not proof of sender identity.
 - SHA-256 currently detects accidental corruption; by itself it does not prevent a malicious peer from replacing both the content and its digest.
 - Do not use SENDRO to transfer sensitive or confidential material until authenticated encryption and secure peer verification are implemented and reviewed.
-- A transfer can stop if Android kills the app process, the app is closed, the network changes, or Bluetooth disconnects.
+- A transfer can stop if Android kills the service, the foreground-service time budget expires, the network changes, or Bluetooth disconnects.
 - Transfer resume is not implemented. An interrupted transfer must be started again.
 - Wi-Fi discovery depends on local network multicast support; manual IP entry is available as a fallback.
 - Android may restrict notifications or background activity according to device and OS settings.
 
 ## Planned work
 
-- Move receiving into a lifecycle-aware Android foreground service with clear ongoing notifications and a reliable approval flow.
+- Harden foreground-service lifecycle handling and validate notification approval behavior across Android versions and manufacturers.
 - Add authenticated peer pairing and reviewed transport encryption.
 - Improve recovery and cleanup of temporary files.
 - Add resumable transfers and broader automated protocol tests.
