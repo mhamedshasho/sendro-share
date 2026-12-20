@@ -54,6 +54,9 @@ import java.io.IOException
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -68,6 +71,12 @@ private const val NOTIFICATION_CHANNEL_ID = "sendro_transfers"
 private const val NOTIFICATION_ID = 4101
 private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 
+private data class IncomingTransferRequest(
+    val name: String,
+    val size: Long,
+    val respond: (Boolean) -> Unit
+)
+
 class MainActivity : ComponentActivity() {
     @Volatile private var activeWifiSocket: Socket? = null
     @Volatile private var activeBluetoothSocket: BluetoothSocket? = null
@@ -78,6 +87,23 @@ class MainActivity : ComponentActivity() {
     private var nsdRegistration: NsdManager.RegistrationListener? = null
     private var nsdDiscovery: NsdManager.DiscoveryListener? = null
     private val discoveredPeers = linkedMapOf<String, String>()
+    private var incomingRequest by mutableStateOf<IncomingTransferRequest?>(null)
+
+    private fun awaitIncomingApproval(name: String, size: Long): Boolean {
+        val latch = CountDownLatch(1)
+        val decision = AtomicBoolean(false)
+        val request = IncomingTransferRequest(name, size) { accepted ->
+            decision.set(accepted)
+            latch.countDown()
+        }
+        runOnUiThread {
+            if (incomingRequest == null) incomingRequest = request
+            else latch.countDown()
+        }
+        val completed = try { latch.await(60, TimeUnit.SECONDS) } catch (_: InterruptedException) { false }
+        runOnUiThread { if (incomingRequest === request) incomingRequest = null }
+        return completed && decision.get()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -222,6 +248,7 @@ class MainActivity : ComponentActivity() {
             val name = String(nameBytes, Charsets.UTF_8)
             val size = input.readLong()
             if (size < 0) throw IOException("Invalid file size")
+            if (!awaitIncomingApproval(name, size)) throw IOException("Receiver declined or approval timed out")
             return saveIncoming(name, size, input)
         }
     }
@@ -318,6 +345,7 @@ class MainActivity : ComponentActivity() {
                         val name = String(bytes, Charsets.UTF_8)
                         val size = input.readLong()
                         if (size < 0) throw IOException("Invalid file size")
+                        if (!awaitIncomingApproval(name, size)) throw IOException("Receiver declined or approval timed out")
                         onStatus("Received: ${saveIncoming(name, size, input)}")
                     } catch (e: Exception) { onStatus("Bluetooth receive failed: ${e.localizedMessage ?: "error"}") }
                     finally { try { client.close() } catch (_: Exception) {} }
@@ -601,6 +629,26 @@ class MainActivity : ComponentActivity() {
                     }
                     Text("SENDRO · مشاركة بسيطة، لا شيء أكثر.", modifier = Modifier.align(Alignment.CenterHorizontally), color = Color(0xFF87928C), fontSize = 11.sp)
                 }
+                incomingRequest?.let { request ->
+                    AlertDialog(
+                        onDismissRequest = { request.respond(false) },
+                        title = { Text("استقبال ملف؟") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("يريد جهاز آخر إرسال الملف التالي:")
+                                Text(request.name, fontWeight = FontWeight.Bold, color = Forest)
+                                Text("الحجم: " + android.text.format.Formatter.formatFileSize(this@MainActivity, request.size))
+                                Text("لن يُحفظ الملف إلا بعد موافقتك.")
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { request.respond(true) }) { Text("قبول الاستقبال") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { request.respond(false) }) { Text("رفض") }
+                        }
+                    )
+                }
                 if (showAppsDialog) {
                     AlertDialog(
                         onDismissRequest = { showAppsDialog = false },
@@ -656,6 +704,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        incomingRequest?.respond(false)
+        incomingRequest = null
         cancelActiveTransfer()
         try { wifiServer?.close() } catch (_: Exception) {}
         try { bluetoothServer?.close() } catch (_: Exception) {}
