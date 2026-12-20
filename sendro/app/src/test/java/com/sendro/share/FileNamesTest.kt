@@ -32,6 +32,18 @@ class FileNamesTest {
         }
     }
 
+    @Test fun rejectsMalformedUnicodeBeforeUtf8Encoding() {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            encodeTransferFileName("\\uD800")
+        }
+    }
+
+    @Test fun rejectsDecodedNamesOverProtocolLimit() {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            decodeTransferFileName(ByteArray(513) { 0x61 })
+        }
+    }
+
     @Test fun decodesValidUtf8FileNames() {
         assertEquals("تقرير-2026.pdf", decodeTransferFileName("تقرير-2026.pdf".toByteArray(Charsets.UTF_8)))
     }
