@@ -34,7 +34,7 @@ class FileNamesTest {
 
     @Test fun rejectsMalformedUnicodeBeforeUtf8Encoding() {
         org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
-            encodeTransferFileName("\\uD800")
+            encodeTransferFileName("\uD800")
         }
     }
 
