@@ -107,6 +107,10 @@ class ReceiverForegroundService : Service() {
             } catch (e: Exception) {
                 publishStatus("تعذر تشغيل استقبال Wi-Fi: " + (e.localizedMessage ?: "خطأ"))
             } finally {
+                nsdRegistration?.let { listener ->
+                    try { nsdManager.unregisterService(listener) } catch (_: Exception) { }
+                }
+                nsdRegistration = null
                 wifiServer = null
                 wifiRunning.set(false)
                 if (!bluetoothRunning.get()) stopSelf()
