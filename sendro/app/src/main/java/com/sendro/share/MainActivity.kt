@@ -457,6 +457,10 @@ class MainActivity : ComponentActivity() {
     private fun SendroScreen() {
         var activeTab by remember { mutableStateOf("home") }
         var status by remember { mutableStateOf("جاهز للمشاركة") }
+        val profilePrefs = remember { getSharedPreferences("sendro_profile", MODE_PRIVATE) }
+        var profileName by remember { mutableStateOf(profilePrefs.getString("name", Build.MODEL ?: "جهازي") ?: "جهازي") }
+        var editProfileName by remember { mutableStateOf(profileName) }
+        var showSettings by remember { mutableStateOf(false) }
         LaunchedEffect(receiverServiceStatus) {
             if (receiverServiceStatus.isNotBlank()) status = receiverServiceStatus
         }
@@ -526,35 +530,43 @@ class MainActivity : ComponentActivity() {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         MaterialTheme(colorScheme = lightColorScheme(primary = Forest, secondary = Green, background = Canvas, surface = Color.White)) {
             Surface(modifier = Modifier.fillMaxSize(), color = Canvas) {
-                Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(48.dp).background(Forest, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
-                            Text("➤", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                            Text("S", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
                         }
-                        Spacer(Modifier.width(12.dp))
-                        Column { Text("SENDRO", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Forest, letterSpacing = 1.5.sp); Text("سريع. مباشر. خاص.", color = Color(0xFF66756E), fontSize = 12.sp) }
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text("SENDRO", fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, color = Forest, letterSpacing = 1.2.sp)
+                            Text(profileName, color = Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
                         Spacer(Modifier.weight(1f))
-                        Text("بدون إنترنت", color = Green, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Column(Modifier.fillMaxWidth().background(Forest, RoundedCornerShape(24.dp)).padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("أرسل ملفاتك مباشرة", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                        Text("بلا حسابات، بلا سحابة، بلا إعلانات.", color = Color(0xFFD1E1D9), fontSize = 13.sp)
-                        Text("ملفاتك تنتقل مباشرة بين أجهزتك.", color = Gold, fontSize = 12.sp)
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Button(
-                            onClick = { activeTab = "send" },
-                            modifier = Modifier.weight(1f).height(58.dp),
-                            shape = RoundedCornerShape(18.dp)
-                        ) {
-                            Text("➤  إرسال", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text("بدون إعلانات", color = Green, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        IconButton(onClick = { editProfileName = profileName; showSettings = true }) {
+                            Text("⚙", color = Forest, fontSize = 23.sp)
                         }
-                        OutlinedButton(
-                            onClick = { activeTab = "receive" },
-                            modifier = Modifier.weight(1f).height(58.dp),
-                            shape = RoundedCornerShape(18.dp)
-                        ) {
-                            Text("↓  استقبال", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    }
+                    if (activeTab == "home") {
+                        Column(Modifier.fillMaxWidth().background(Forest, RoundedCornerShape(22.dp)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Text("شارك ملفاتك بسهولة", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                            Text("إرسال واستقبال مباشر بين الأجهزة، دون حساب سحابي.", color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(onClick = { activeTab = "send" }, modifier = Modifier.fillMaxWidth().height(62.dp), shape = RoundedCornerShape(17.dp)) {
+                                Text("➤   إرسال الملفات", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Button(onClick = { activeTab = "receive" }, modifier = Modifier.fillMaxWidth().height(62.dp), shape = RoundedCornerShape(17.dp)) {
+                                Text("↓   استقبال الملفات", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(onClick = { activeTab = "history" }, modifier = Modifier.fillMaxWidth().height(58.dp), shape = RoundedCornerShape(17.dp)) {
+                                Text("▤   الملفات المرسلة والمستلمة", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Text("اسم هذا الجهاز: $profileName", color = Ink, fontSize = 12.sp)
+                    }
+                    if (activeTab != "home") {
+                        TextButton(onClick = { activeTab = "home" }, modifier = Modifier.fillMaxWidth()) {
+                            Text("← القائمة الرئيسية", color = Forest, fontWeight = FontWeight.Bold)
                         }
                     }
                     if (activeTab == "home") {
