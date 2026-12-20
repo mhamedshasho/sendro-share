@@ -690,6 +690,16 @@ class MainActivity : ComponentActivity() {
                             }, modifier = Modifier.fillMaxWidth()) { Text("فتح إعدادات VPN") }
                         }
                     }
+                    if (activeTab == "send" || activeTab == "receive") {
+                        CardBlock {
+                            Text("تنبيه أمان مهم", color = Color(0xFFB45309), fontWeight = FontWeight.Bold)
+                            Text(
+                                "الاتصال الحالي غير مشفّر ولا يتحقق تشفيرياً من هوية الجهاز الآخر. وافق فقط على طلب من شخص تعرفه، ولا ترسل ملفات حساسة أو سرية عبر هذه النسخة.",
+                                color = Ink,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
                     if (activeTab == "send") {
                     Text("إرسال ملفات", color = Green, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     CardBlock {
