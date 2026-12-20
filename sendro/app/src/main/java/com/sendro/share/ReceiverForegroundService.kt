@@ -9,6 +9,8 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothServerSocket
 import android.bluetooth.BluetoothSocket
 import android.content.Intent
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -31,6 +33,8 @@ class ReceiverForegroundService : Service() {
     @Volatile private var activeBluetoothClient: BluetoothSocket? = null
     @Volatile private var pendingDecision: PendingDecision? = null
     private val wifiRunning = AtomicBoolean(false)
+    private val nsdManager by lazy { getSystemService(NsdManager::class.java) }
+    @Volatile private var nsdRegistration: NsdManager.RegistrationListener? = null
     private val bluetoothRunning = AtomicBoolean(false)
     private val fileStore by lazy { IncomingFileStore(applicationContext) }
     private val history by lazy { TransferHistoryRepository(applicationContext) }
@@ -71,7 +75,7 @@ class ReceiverForegroundService : Service() {
             ACTION_START_BLUETOOTH -> startBluetooth()
             ACTION_START_BOTH -> { startWifi(); startBluetooth() }
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     private fun startWifi() {
@@ -80,6 +84,7 @@ class ReceiverForegroundService : Service() {
             try {
                 val server = ServerSocket(WIFI_PORT)
                 wifiServer = server
+                registerWifiService(server.localPort)
                 updateNotification("استقبال Wi-Fi يعمل · المنفذ $WIFI_PORT")
                 while (!server.isClosed) {
                     val client = server.accept()
@@ -104,6 +109,28 @@ class ReceiverForegroundService : Service() {
                 if (!bluetoothRunning.get()) stopSelf()
             }
         }, "SENDRO-WiFi-Receiver").start()
+    }
+
+    private fun registerWifiService(port: Int) {
+        if (nsdRegistration != null) return
+        val info = NsdServiceInfo().apply {
+            serviceName = SERVICE_NAME
+            serviceType = "_sendro._tcp."
+            setPort(port)
+        }
+        val listener = object : NsdManager.RegistrationListener {
+            override fun onServiceRegistered(serviceInfo: NsdServiceInfo) { }
+            override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                nsdRegistration = null
+            }
+            override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) { }
+            override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                nsdRegistration = null
+            }
+        }
+        nsdRegistration = listener
+        try { nsdManager.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener) }
+        catch (_: Exception) { nsdRegistration = null }
     }
 
     private fun startBluetooth() {
@@ -226,6 +253,8 @@ class ReceiverForegroundService : Service() {
         try { activeBluetoothClient?.close() } catch (_: Exception) {}
         try { wifiServer?.close() } catch (_: Exception) {}
         try { bluetoothServer?.close() } catch (_: Exception) {}
+        nsdRegistration?.let { try { nsdManager.unregisterService(it) } catch (_: Exception) {} }
+        nsdRegistration = null
         super.onDestroy()
     }
 
