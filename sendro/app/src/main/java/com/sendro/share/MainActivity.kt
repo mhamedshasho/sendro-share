@@ -1,5 +1,7 @@
 package com.sendro.share
 
+import android.annotation.SuppressLint
+
 import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
@@ -437,6 +439,7 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
 
+    @SuppressLint("MissingPermission")
     private fun sendBluetooth(file: File, address: String, onStatus: (String) -> Unit) {
         if (!hasBluetoothConnect()) { onStatus("Allow Bluetooth permission first"); return }
         transferCancellationRequested = false
