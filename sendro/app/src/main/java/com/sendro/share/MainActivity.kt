@@ -265,7 +265,7 @@ class MainActivity : ComponentActivity() {
     private fun SendroScreen() {
         var status by remember { mutableStateOf("Ready to share") }
         var ip by remember { mutableStateOf("") }
-        var selectedFile by remember { mutableStateOf<File?>(null) }
+        var selectedFiles by remember { mutableStateOf<List<File>>(emptyList()) }
         var paired by remember { mutableStateOf<List<BluetoothDevice>>(emptyList()) }
                 var showDevices by remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
@@ -279,22 +279,32 @@ class MainActivity : ComponentActivity() {
         ) { granted ->
             status = if (granted) "تم تفعيل إشعارات النقل" else "يمكنك تفعيل الإشعارات لاحقاً من إعدادات الهاتف"
         }
-        val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) {
-                scope.launch {
-                    try {
-                        val file = withContext(Dispatchers.IO) {
+        val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+            if (uris.isNotEmpty()) scope.launch {
+                try {
+                    val files = withContext(Dispatchers.IO) {
+                        uris.map { uri ->
                             val name = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                                 if (c.moveToFirst()) c.getString(0) else "shared_file"
                             } ?: "shared_file"
-                            val temp = File(cacheDir, name.replace("/", "_"))
+                            val temp = File(cacheDir, "${System.nanoTime()}-${name.replace("/", "_")}")
                             contentResolver.openInputStream(uri)?.use { input -> temp.outputStream().use { input.copyTo(it) } }
                                 ?: throw IOException("Cannot read selected file")
                             temp
                         }
-                        selectedFile = file; status = "Selected: ${file.name}"
-                    } catch (e: Exception) { status = "Could not open file: ${e.localizedMessage}" }
-                }
+                    }
+                    selectedFiles = files
+                    status = "Selected ${files.size} file(s)"
+                } catch (e: Exception) { status = "Could not open selection: ${e.localizedMessage}" }
+            }
+        }
+        val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) scope.launch {
+                try {
+                    val archive = withContext(Dispatchers.IO) { archiveFolder(this@MainActivity, uri) }
+                    selectedFiles = selectedFiles + archive
+                    status = "Folder added: ${archive.name}"
+                } catch (e: Exception) { status = "Could not archive folder: ${e.localizedMessage}" }
             }
         }
         val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
@@ -321,10 +331,27 @@ class MainActivity : ComponentActivity() {
                     }
                     Text("إرسال ملف", color = Green, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
                     CardBlock {
-                        Button(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(15.dp)) { Text(if (selectedFile == null) "اختر ملفاً" else "تغيير الملف") }
-                        selectedFile?.let { Text("${it.name} · ${android.text.format.Formatter.formatFileSize(this@MainActivity, it.length())}", color = Ink, fontSize = 12.sp) }
+                        Button(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(15.dp)) { Text(if (selectedFiles.isEmpty()) "اختر ملفات" else "إضافة ملفات") }
+                        if (selectedFiles.isNotEmpty()) Text("${selectedFiles.size} ملف/ملفات محددة", color = Ink, fontSize = 12.sp)
+                        OutlinedButton(onClick = { folderPicker.launch(null) }, modifier = Modifier.fillMaxWidth()) { Text("إضافة مجلد كامل") }
                         OutlinedTextField(value = ip, onValueChange = { ip = it }, modifier = Modifier.fillMaxWidth(), label = { Text("عنوان IP لجهاز الاستقبال") }, placeholder = { Text("192.168.1.20") }, singleLine = true, shape = RoundedCornerShape(14.dp))
-                        Button(onClick = { val f = selectedFile; if (f == null || ip.isBlank()) status = "Choose a file and enter the receiver IP" else sendFile(f, ip.trim()) { message -> runOnUiThread { status = message; notifyForStatus(message) } } }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) { Text("إرسال عبر Wi-Fi") }
+                        Button(onClick = {
+                            val files = selectedFiles
+                            if (files.isEmpty() || ip.isBlank()) status = "Choose files and enter the receiver IP"
+                            else scope.launch {
+                                files.forEachIndexed { index, file ->
+                                    status = "Sending ${index + 1}/${files.size}: ${file.name}"
+                                    withContext(Dispatchers.IO) {
+                                        Socket().use { socket ->
+                                            socket.connect(java.net.InetSocketAddress(ip.trim(), WIFI_PORT), 8000)
+                                            writeFile(file, DataOutputStream(BufferedOutputStream(socket.getOutputStream())))
+                                        }
+                                    }
+                                }
+                                status = "Sent successfully: ${files.size} file(s)"
+                                notifyForStatus(status)
+                            }
+                        }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) { Text("إرسال عبر Wi-Fi") }
                         OutlinedButton(onClick = {
                             if (!hasBluetoothConnect()) permissions.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT))
                             else {
@@ -338,7 +365,22 @@ class MainActivity : ComponentActivity() {
                             LazyColumn(Modifier.heightIn(max = 150.dp)) {
                                 items(paired) { device ->
                                     val label = try { device.name ?: device.address } catch (_: Exception) { device.address }
-                                    TextButton(onClick = { val f = selectedFile; if (f == null) status = "اختر ملفاً أولاً" else sendBluetooth(f, device.address) { message -> runOnUiThread { status = message; notifyForStatus(message) } } }) {
+                                    TextButton(onClick = {
+                                        val files = selectedFiles
+                                        if (files.isEmpty()) status = "اختر ملفات أولاً"
+                                        else scope.launch {
+                                            files.forEach { file ->
+                                                withContext(Dispatchers.IO) {
+                                                    device.createRfcommSocketToServiceRecord(SPP_UUID).use { socket ->
+                                                        socket.connect()
+                                                        writeFile(file, DataOutputStream(BufferedOutputStream(socket.outputStream)))
+                                                    }
+                                                }
+                                            }
+                                            status = "Sent over Bluetooth: ${files.size} file(s)"
+                                            notifyForStatus(status)
+                                        }
+                                    }) {
                                         Text("$label · ${device.address}", color = Ink)
                                     }
                                 }
