@@ -5,6 +5,7 @@
 - Direct multi-file transfer over local Wi-Fi (TCP) and Bluetooth Classic (paired devices).
 - Nearby SENDRO receiver discovery on supported local networks, with manual IP fallback.
 - QR code display on the receiving screen and QR scanning on the sending screen to fill the receiver address.
+- Scanned QR addresses are validated as private or IPv4 link-local network addresses before being accepted by the sender.
 - Incoming transfer approval or rejection before a file is saved.
 - Transfer progress, speed feedback, cancellation, and completion notifications.
 - SHA-256 content verification to detect accidental corruption.
