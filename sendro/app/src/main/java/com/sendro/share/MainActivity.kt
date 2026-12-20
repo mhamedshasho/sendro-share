@@ -243,32 +243,21 @@ class MainActivity : ComponentActivity() {
     private fun saveIncoming(name: String, size: Long, input: DataInputStream): String =
         incomingFileStore.save(name, size, input)
 
+    private val incomingTransferHandler by lazy {
+        IncomingTransferHandler(
+            hasEnoughStorage = ::hasEnoughStorage,
+            awaitApproval = ::awaitIncomingApproval,
+            saveIncoming = ::saveIncoming,
+            recordTransfer = ::recordTransfer
+        )
+    }
+
     private fun receiveFrom(socket: Socket): String {
         socket.use {
             it.soTimeout = 30_000
             val input = DataInputStream(BufferedInputStream(it.getInputStream()))
-            val header = readIncomingTransferHeader(input)
-            val name = header.name
-            val size = header.size
-            val response = DataOutputStream(it.getOutputStream())
-            if (!hasEnoughStorage(size)) {
-                response.apply { writeByte(2); flush() }
-                throw IOException("Not enough storage space for this file")
-            }
-            if (!awaitIncomingApproval(name, size)) {
-                response.apply { writeByte(0); flush() }
-                throw IOException("Receiver declined or approval timed out")
-            }
-            DataOutputStream(it.getOutputStream()).apply { writeByte(1); flush() }
-            try {
-                val savedName = saveIncoming(name, size, input)
-                recordTransfer("استقبال", savedName, size)
-                DataOutputStream(it.getOutputStream()).apply { writeByte(1); flush() }
-                return savedName
-            } catch (e: Exception) {
-                try { DataOutputStream(it.getOutputStream()).apply { writeByte(0); flush() } } catch (_: Exception) { }
-                throw e
-            }
+            val output = DataOutputStream(it.getOutputStream())
+            return incomingTransferHandler.receive(input, output)
         }
     }
 
@@ -368,28 +357,9 @@ class MainActivity : ComponentActivity() {
                     val client = server.accept()
                     try {
                         val input = DataInputStream(BufferedInputStream(client.inputStream))
-                        val header = readIncomingTransferHeader(input)
-                        val name = header.name
-                        val size = header.size
-                        val response = DataOutputStream(client.outputStream)
-                        if (!hasEnoughStorage(size)) {
-                            response.apply { writeByte(2); flush() }
-                            throw IOException("Not enough storage space for this file")
-                        }
-                        if (!awaitIncomingApproval(name, size)) {
-                            response.apply { writeByte(0); flush() }
-                            throw IOException("Receiver declined or approval timed out")
-                        }
-                        DataOutputStream(client.outputStream).apply { writeByte(1); flush() }
-                        try {
-                            val savedName = saveIncoming(name, size, input)
-                            recordTransfer("استقبال", savedName, size)
-                            DataOutputStream(client.outputStream).apply { writeByte(1); flush() }
-                            onStatus("Received: $savedName")
-                        } catch (e: Exception) {
-                            try { DataOutputStream(client.outputStream).apply { writeByte(0); flush() } } catch (_: Exception) { }
-                            throw e
-                        }
+                        val output = DataOutputStream(client.outputStream)
+                        val savedName = incomingTransferHandler.receive(input, output)
+                        onStatus("Received: $savedName")
                     } catch (e: Exception) { onStatus("Bluetooth receive failed: ${e.localizedMessage ?: "error"}") }
                     finally { try { client.close() } catch (_: Exception) {} }
                 }
