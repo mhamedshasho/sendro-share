@@ -12,8 +12,9 @@ android {
         applicationId = "com.sendro.share"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        // CI supplies a monotonically increasing code for every published preview.
+        versionCode = providers.gradleProperty("sendroVersionCode").orNull?.toIntOrNull() ?: 1
+        versionName = providers.gradleProperty("sendroVersionName").orNull ?: "0.1.0-dev"
     }
 
     buildTypes {
