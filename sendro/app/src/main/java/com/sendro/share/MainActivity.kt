@@ -69,6 +69,8 @@ private const val NOTIFICATION_ID = 4101
 private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 
 class MainActivity : ComponentActivity() {
+    @Volatile private var activeWifiSocket: Socket? = null
+    @Volatile private var activeBluetoothSocket: BluetoothSocket? = null
     private var wifiServer: ServerSocket? = null
     private var bluetoothServer: BluetoothServerSocket? = null
     private val adapter: BluetoothAdapter? get() = BluetoothAdapter.getDefaultAdapter()
@@ -81,6 +83,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         createNotificationChannel()
         setContent { SendroScreen() }
+    }
+
+    private fun cancelActiveTransfer() {
+        try { activeWifiSocket?.close() } catch (_: Exception) { }
+        try { activeBluetoothSocket?.close() } catch (_: Exception) { }
+        activeWifiSocket = null
+        activeBluetoothSocket = null
     }
 
     private fun createNotificationChannel() {
@@ -160,11 +169,11 @@ class MainActivity : ComponentActivity() {
         if (!baseApk.isFile) throw IOException("APK source is unavailable")
         val splits = packageInfo.applicationInfo?.splitSourceDirs?.map(::File).orEmpty().filter { it.isFile }
         if (splits.isEmpty()) {
-            val output = File(cacheDir, "$appName-\${app.packageName}.apk")
+            val output = File(cacheDir, "$appName-${app.packageName}.apk")
             baseApk.inputStream().use { input -> output.outputStream().use { input.copyTo(it) } }
             return output
         }
-        val output = File(cacheDir, "$appName-\${app.packageName}-split-apks.zip")
+        val output = File(cacheDir, "$appName-${app.packageName}-split-apks.zip")
         ZipOutputStream(output.outputStream().buffered()).use { zip ->
             (listOf(baseApk) + splits).forEach { source ->
                 zip.putNextEntry(ZipEntry(source.name))
@@ -369,6 +378,7 @@ class MainActivity : ComponentActivity() {
     private fun SendroScreen() {
         var status by remember { mutableStateOf("Ready to share") }
         var transferProgress by remember { mutableFloatStateOf(0f) }
+        var isTransferring by remember { mutableStateOf(false) }
         var transferSpeedText by remember { mutableStateOf("") }
         var ip by remember { mutableStateOf("") }
         var selectedFiles by remember { mutableStateOf<List<File>>(emptyList()) }
@@ -452,7 +462,7 @@ class MainActivity : ComponentActivity() {
                                     .filter { it.packageName != packageName && (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 && File(it.sourceDir).isFile }
                                     .sortedBy { it.loadLabel(packageManager).toString().lowercase() }
                                 showAppsDialog = true
-                            } catch (e: Exception) { status = "Could not list installed apps: \${e.localizedMessage}" }
+                            } catch (e: Exception) { status = "Could not list installed apps: ${e.localizedMessage}" }
                         }, modifier = Modifier.fillMaxWidth()) { Text("مشاركة تطبيق مثبت (APK)") }
 
                         OutlinedButton(onClick = { folderPicker.launch(null) }, modifier = Modifier.fillMaxWidth()) { Text("إضافة مجلد كامل") }
@@ -475,26 +485,38 @@ class MainActivity : ComponentActivity() {
                             val files = selectedFiles
                             if (files.isEmpty() || ip.isBlank()) status = "Choose files and enter the receiver IP"
                             else scope.launch {
+                                isTransferring = true
                                 transferProgress = 0f
                                 transferSpeedText = ""
-                                files.forEachIndexed { index, file ->
-                                    status = "Sending ${index + 1}/${files.size}: ${file.name}"
-                                    withContext(Dispatchers.IO) {
-                                        Socket().use { socket ->
-                                            socket.connect(java.net.InetSocketAddress(ip.trim(), WIFI_PORT), 8000)
-                                            writeFile(file, DataOutputStream(BufferedOutputStream(socket.getOutputStream()))) { sent, total, speed ->
-                                                runOnUiThread {
-                                                    transferProgress = (index.toFloat() + if (total > 0) sent.toFloat() / total else 1f) / files.size
-                                                    transferSpeedText = android.text.format.Formatter.formatFileSize(this@MainActivity, speed) + "/s"
+                                try {
+                                    files.forEachIndexed { index, file ->
+                                        status = "Sending ${index + 1}/${files.size}: ${file.name}"
+                                        withContext(Dispatchers.IO) {
+                                            val socket = Socket()
+                                            activeWifiSocket = socket
+                                            try {
+                                                socket.use {
+                                                    it.connect(java.net.InetSocketAddress(ip.trim(), WIFI_PORT), 8000)
+                                                    writeFile(file, DataOutputStream(BufferedOutputStream(it.getOutputStream()))) { sent, total, speed ->
+                                                        runOnUiThread {
+                                                            transferProgress = (index.toFloat() + if (total > 0) sent.toFloat() / total else 1f) / files.size
+                                                            transferSpeedText = android.text.format.Formatter.formatFileSize(this@MainActivity, speed) + "/s"
+                                                        }
+                                                    }
                                                 }
-                                            }
+                                            } finally { activeWifiSocket = null }
                                         }
                                     }
+                                    transferProgress = 1f
+                                    status = "Sent successfully: ${files.size} file(s)"
+                                    notifyForStatus(status)
+                                } catch (e: Exception) {
+                                    status = "Transfer cancelled or failed: ${e.localizedMessage ?: "connection closed"}"
+                                } finally {
+                                    isTransferring = false
+                                    transferSpeedText = ""
+                                    cancelActiveTransfer()
                                 }
-                                transferProgress = 1f
-                                transferSpeedText = ""
-                                status = "Sent successfully: ${files.size} file(s)"
-                                notifyForStatus(status)
                             }
                         }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) { Text("إرسال عبر Wi-Fi") }
                         OutlinedButton(onClick = {
@@ -514,25 +536,37 @@ class MainActivity : ComponentActivity() {
                                         val files = selectedFiles
                                         if (files.isEmpty()) status = "اختر ملفات أولاً"
                                         else scope.launch {
+                                            isTransferring = true
                                             transferProgress = 0f
                                             transferSpeedText = ""
-                                            files.forEach { file ->
-                                                withContext(Dispatchers.IO) {
-                                                    device.createRfcommSocketToServiceRecord(SPP_UUID).use { socket ->
-                                                        socket.connect()
-                                                        writeFile(file, DataOutputStream(BufferedOutputStream(socket.outputStream))) { sent, total, speed ->
-                                                            runOnUiThread {
-                                                                transferProgress = (files.indexOf(file).toFloat() + if (total > 0) sent.toFloat() / total else 1f) / files.size
-                                                                transferSpeedText = android.text.format.Formatter.formatFileSize(this@MainActivity, speed) + "/s"
+                                            try {
+                                                files.forEachIndexed { index, file ->
+                                                    withContext(Dispatchers.IO) {
+                                                        val socket = device.createRfcommSocketToServiceRecord(SPP_UUID)
+                                                        activeBluetoothSocket = socket
+                                                        try {
+                                                            socket.use {
+                                                                it.connect()
+                                                                writeFile(file, DataOutputStream(BufferedOutputStream(it.outputStream))) { sent, total, speed ->
+                                                                    runOnUiThread {
+                                                                        transferProgress = (index.toFloat() + if (total > 0) sent.toFloat() / total else 1f) / files.size
+                                                                        transferSpeedText = android.text.format.Formatter.formatFileSize(this@MainActivity, speed) + "/s"
+                                                                    }
+                                                                }
                                                             }
-                                                        }
+                                                        } finally { activeBluetoothSocket = null }
                                                     }
                                                 }
+                                                transferProgress = 1f
+                                                status = "Sent over Bluetooth: ${files.size} file(s)"
+                                                notifyForStatus(status)
+                                            } catch (e: Exception) {
+                                                status = "Bluetooth transfer cancelled or failed: ${e.localizedMessage ?: "connection closed"}"
+                                            } finally {
+                                                isTransferring = false
+                                                transferSpeedText = ""
+                                                cancelActiveTransfer()
                                             }
-                                            transferProgress = 1f
-                                            transferSpeedText = ""
-                                            status = "Sent over Bluetooth: ${files.size} file(s)"
-                                            notifyForStatus(status)
                                         }
                                     }) {
                                         Text("$label · ${device.address}", color = Ink)
@@ -561,6 +595,7 @@ class MainActivity : ComponentActivity() {
                         Text("تقدم النقل", color = Green, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                         LinearProgressIndicator(progress = { transferProgress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                         if (transferSpeedText.isNotBlank()) Text("السرعة: $transferSpeedText", color = Ink, fontSize = 12.sp)
+                        if (isTransferring) OutlinedButton(onClick = { cancelActiveTransfer(); status = "Cancelling transfer..." }, modifier = Modifier.fillMaxWidth()) { Text("إلغاء النقل") }
                         Text("الحالة", color = Green, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                         Spacer(Modifier.height(5.dp)); Text(status, color = Ink, fontSize = 13.sp)
                     }
@@ -582,7 +617,7 @@ class MainActivity : ComponentActivity() {
                                                 selectedFiles = selectedFiles + apk
                                                 status = "تم تجهيز التطبيق: " + app.loadLabel(packageManager)
                                             } catch (e: Exception) {
-                                                status = "تعذّر تصدير التطبيق: \${e.localizedMessage}"
+                                                status = "تعذّر تصدير التطبيق: ${e.localizedMessage}"
                                             }
                                         }
                                     }, modifier = Modifier.fillMaxWidth()) {
@@ -621,6 +656,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        cancelActiveTransfer()
         try { wifiServer?.close() } catch (_: Exception) {}
         try { bluetoothServer?.close() } catch (_: Exception) {}
         stopNearbyDiscovery()
