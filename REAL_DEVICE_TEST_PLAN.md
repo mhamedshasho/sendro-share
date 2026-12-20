@@ -1,0 +1,77 @@
+# SENDRO real-device validation plan
+
+This checklist is for two or more physical Android devices. An emulator-only pass is not sufficient for network discovery, Bluetooth, camera scanning, notifications, or background-service behavior.
+
+## Test setup
+
+- [ ] Install the same CI-built debug APK on at least two Android devices.
+- [ ] Record device model, Android version, security patch, and SENDRO version.
+- [ ] Use a private Wi-Fi network where client-to-client traffic is allowed.
+- [ ] Keep a second run available with Wi-Fi client isolation enabled, if the router supports it.
+- [ ] Grant permissions only when the corresponding feature is tested.
+- [ ] Do not use confidential files during pre-release testing.
+
+## Core send and receive
+
+- [ ] First launch opens the SENDRO home screen without a crash.
+- [ ] Home presents the three primary destinations: Send, Receive, and Transfers.
+- [ ] Receiver can be started and stopped repeatedly.
+- [ ] Receiver remains available while the app is backgrounded within Android foreground-service limits.
+- [ ] Sender discovers an active SENDRO receiver on the same LAN.
+- [ ] Manual IP fallback works when mDNS discovery is blocked.
+- [ ] Receiver sees the incoming file name and size before accepting.
+- [ ] Rejecting an incoming file leaves no received file behind.
+- [ ] Accepting a small file produces byte-identical content on the receiver.
+- [ ] Multi-file selection sends every selected file and preserves names.
+- [ ] Empty files and large files are handled without reporting false success.
+- [ ] Invalid names, malformed lengths, truncated streams, and insufficient storage are rejected safely.
+- [ ] Canceling either side closes the active transfer and leaves no published partial file.
+- [ ] Transfer history records successful sends and receives and survives app restart.
+
+## File types and storage
+
+- [ ] Photos, videos, audio, documents, and arbitrary files can be selected using Android's system picker.
+- [ ] Folder selection follows Android Storage Access Framework permissions.
+- [ ] Received files appear under Downloads/SENDRO.
+- [ ] Received files open with the expected Android application.
+- [ ] Split APK exports are clearly identified as a ZIP bundle and are never installed automatically.
+- [ ] Low-storage conditions show a useful error without corrupting existing files.
+
+## Discovery, QR, and connectivity
+
+- [ ] QR scan opens the correct SENDRO connection flow.
+- [ ] Malformed QR payloads are rejected.
+- [ ] Expired, replayed, and replaced pairing tokens are rejected.
+- [ ] QR/manual address handling does not silently trust a peer identity.
+- [ ] VPN presence is reported only as a connectivity diagnostic; SENDRO must not demand VPN removal when local routing still works.
+- [ ] Wi-Fi loss during transfer produces a clear failure and safe cleanup.
+- [ ] Wi-Fi client isolation produces a useful explanation and manual fallback.
+- [ ] Bluetooth receiver and sender work between supported paired devices.
+- [ ] Bluetooth permission denial is handled without crashing.
+
+## Notifications and lifecycle
+
+- [ ] Android 13+ notification permission prompt is contextual and optional where possible.
+- [ ] Incoming transfer notification actions accept and reject the correct request.
+- [ ] Notification actions cannot approve a stale or already completed request.
+- [ ] Screen rotation and activity recreation do not lose receiver service state.
+- [ ] App background/foreground transitions do not create duplicate listeners.
+- [ ] Android foreground-service timeout is handled and communicated clearly.
+- [ ] Force-stop, reboot, and battery-optimization behavior are documented accurately.
+
+## Security release gates
+
+- [ ] No sensitive file content or pairing secret is written to logs.
+- [ ] Received names are sanitized against path traversal and reserved names.
+- [ ] Protocol lengths and payload sizes are bounded before allocation or disk writes.
+- [ ] Peer authentication is implemented and independently reviewed.
+- [ ] Transport encryption is enabled and verified on the wire.
+- [ ] Replay and downgrade behavior is tested.
+- [ ] Temporary and incomplete files are removed after failures.
+- [ ] Security limitations are shown in-app and in release notes until each is resolved.
+
+## Release decision
+
+A release is **not ready** if any core transfer test fails, if the receiver can publish incomplete files, or if security claims exceed the implementation. A passing GitHub Actions build proves compilation, lint, and unit-test status only; it does not prove real-device interoperability or production security.
+
+Record results, device details, logs with personal data removed, and reproducible steps for every failure before publishing a release candidate.
