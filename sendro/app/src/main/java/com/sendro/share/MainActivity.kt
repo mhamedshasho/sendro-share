@@ -317,58 +317,36 @@ class MainActivity : ComponentActivity() {
         nsdDiscovery = null
     }
 
-    private fun startWifiReceiver(onStatus: (String) -> Unit) {
-        if (!wifiReceiverActive.compareAndSet(false, true)) {
-            onStatus("Wi-Fi receiver is already running")
-            return
+    private fun startReceiverService(action: String, onStatus: (String) -> Unit) {
+        try {
+            val intent = Intent(this, ReceiverForegroundService::class.java).setAction(action)
+            ContextCompat.startForegroundService(this, intent)
+            onStatus("تم تشغيل خدمة الاستقبال في الخلفية")
+        } catch (e: Exception) {
+            onStatus("تعذر تشغيل خدمة الاستقبال: ${e.localizedMessage ?: "خطأ"}")
         }
-        Thread {
-            try {
-                val server = ServerSocket(WIFI_PORT)
-                wifiServer = server
-                registerWifiService(server.localPort)
-                onStatus("Wi-Fi ready · " + localIp() + ":" + WIFI_PORT + " · SENDRO discovery active")
-                while (true) {
-                    val client = server.accept()
-                    try { onStatus("Received: ${receiveFrom(client)}") }
-                    catch (e: Exception) { onStatus("Receive failed: ${e.localizedMessage ?: "unknown error"}") }
-                }
-            } catch (e: Exception) { onStatus("Wi-Fi receiver stopped: ${e.localizedMessage ?: "error"}") }
-            finally {
-                wifiServer = null
-                wifiReceiverActive.set(false)
-            }
-        }.start()
+    }
+
+    private fun startWifiReceiver(onStatus: (String) -> Unit) {
+        startReceiverService(ReceiverForegroundService.ACTION_START_WIFI, onStatus)
     }
 
     private fun startBluetoothReceiver(onStatus: (String) -> Unit) {
-        if (!hasBluetoothConnect()) { onStatus("Allow Bluetooth permission first"); return }
-        val bt = adapter ?: run { onStatus("Bluetooth is not available on this device"); return }
-        if (!bluetoothReceiverActive.compareAndSet(false, true)) {
-            onStatus("Bluetooth receiver is already running")
+        if (!hasBluetoothConnect()) {
+            onStatus("Allow Bluetooth permission first")
             return
         }
-        Thread {
-            try {
-                val server = bt.listenUsingRfcommWithServiceRecord(SERVICE_NAME, SPP_UUID)
-                bluetoothServer = server
-                onStatus("Bluetooth receiver is ready · pair devices in Android settings")
-                while (true) {
-                    val client = server.accept()
-                    try {
-                        val input = DataInputStream(BufferedInputStream(client.inputStream))
-                        val output = DataOutputStream(client.outputStream)
-                        val savedName = incomingTransferHandler.receive(input, output)
-                        onStatus("Received: $savedName")
-                    } catch (e: Exception) { onStatus("Bluetooth receive failed: ${e.localizedMessage ?: "error"}") }
-                    finally { try { client.close() } catch (_: Exception) {} }
-                }
-            } catch (e: Exception) { onStatus("Bluetooth receiver stopped: ${e.localizedMessage ?: "error"}") }
-            finally {
-                bluetoothServer = null
-                bluetoothReceiverActive.set(false)
-            }
-        }.start()
+        startReceiverService(ReceiverForegroundService.ACTION_START_BLUETOOTH, onStatus)
+    }
+
+    private fun stopReceiverService(onStatus: (String) -> Unit) {
+        try {
+            startService(Intent(this, ReceiverForegroundService::class.java)
+                .setAction(ReceiverForegroundService.ACTION_STOP))
+            onStatus("تم طلب إيقاف خدمة الاستقبال")
+        } catch (e: Exception) {
+            onStatus("تعذر إيقاف الخدمة: ${e.localizedMessage ?: "خطأ"}")
+        }
     }
 
     private fun sendFile(file: File, host: String, onStatus: (String) -> Unit) {
@@ -674,6 +652,7 @@ class MainActivity : ComponentActivity() {
                             if (!hasBluetoothConnect()) permissions.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT))
                             else startBluetoothReceiver { message -> runOnUiThread { status = message; notifyForStatus(message) } }
                         }, modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(14.dp)) { Text("تشغيل استقبال Bluetooth") }
+                        OutlinedButton(onClick = { stopReceiverService { message -> runOnUiThread { status = message } } }, modifier = Modifier.fillMaxWidth().height(44.dp), shape = RoundedCornerShape(14.dp)) { Text("إيقاف الاستقبال") }
                     }
                     Column(Modifier.fillMaxWidth().weight(1f, fill = false).background(Color.White, RoundedCornerShape(16.dp)).padding(14.dp)) {
                         Text("تقدم النقل", color = Green, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
