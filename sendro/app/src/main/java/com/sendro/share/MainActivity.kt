@@ -14,6 +14,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
 import android.os.Build
 import android.os.Bundle
 import android.os.StatFs
@@ -81,6 +83,14 @@ private data class IncomingTransferRequest(
 )
 
 class MainActivity : ComponentActivity() {
+    private var receiverServiceStatus by mutableStateOf("")
+    private val receiverStatusReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: Intent?) {
+            val message = intent?.getStringExtra(ReceiverForegroundService.EXTRA_STATUS) ?: return
+            receiverServiceStatus = message
+        }
+    }
+    private var receiverStatusRegistered = false
     @Volatile private var activeWifiSocket: Socket? = null
     @Volatile private var activeBluetoothSocket: BluetoothSocket? = null
     private var wifiServer: ServerSocket? = null
@@ -436,6 +446,9 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun SendroScreen() {
         var status by remember { mutableStateOf("Ready to share") }
+        LaunchedEffect(receiverServiceStatus) {
+            if (receiverServiceStatus.isNotBlank()) status = receiverServiceStatus
+        }
         var transferProgress by remember { mutableFloatStateOf(0f) }
         var isTransferring by remember { mutableStateOf(false) }
         var transferSpeedText by remember { mutableStateOf("") }
@@ -784,6 +797,27 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun CardBlock(content: @Composable ColumnScope.() -> Unit) {
         Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(20.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (!receiverStatusRegistered) {
+            ContextCompat.registerReceiver(
+                this,
+                receiverStatusReceiver,
+                IntentFilter(ReceiverForegroundService.ACTION_STATUS_UPDATE),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            receiverStatusRegistered = true
+        }
+    }
+
+    override fun onStop() {
+        if (receiverStatusRegistered) {
+            unregisterReceiver(receiverStatusReceiver)
+            receiverStatusRegistered = false
+        }
+        super.onStop()
     }
 
     override fun onDestroy() {
