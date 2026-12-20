@@ -97,6 +97,20 @@ private data class IncomingTransferRequest(
 
 class MainActivity : ComponentActivity() {
     private var vpnActive by mutableStateOf(false)
+    private var networkRevision by mutableIntStateOf(0)
+    private var networkCallbackRegistered = false
+    private val defaultNetworkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: android.net.Network) = refreshNetworkState()
+        override fun onLost(network: android.net.Network) = refreshNetworkState()
+        override fun onCapabilitiesChanged(network: android.net.Network, networkCapabilities: NetworkCapabilities) = refreshNetworkState()
+    }
+
+    private fun refreshNetworkState() {
+        runOnUiThread {
+            networkRevision++
+            refreshVpnStatus()
+        }
+    }
     private var receiverServiceStatus by mutableStateOf("")
     private var receiverIsRunning by mutableStateOf(false)
     private val receiverStatusReceiver = object : BroadcastReceiver() {
@@ -468,7 +482,7 @@ class MainActivity : ComponentActivity() {
     private fun SendroScreen() {
         var activeTab by remember { mutableStateOf("home") }
         var status by remember { mutableStateOf("جاهز للمشاركة") }
-        val receiveAddress = localIp()
+        val receiveAddress = remember(networkRevision) { localIp() }
         val receiveQr = remember(receiveAddress, receiverIsRunning) {
             if (receiverIsRunning) createPairingQr(receiveAddress) else null
         }
@@ -1143,6 +1157,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        if (!networkCallbackRegistered) {
+            try {
+                getSystemService(ConnectivityManager::class.java)
+                    .registerDefaultNetworkCallback(defaultNetworkCallback)
+                networkCallbackRegistered = true
+            } catch (_: Exception) { }
+        }
         if (!receiverStatusRegistered) {
             ContextCompat.registerReceiver(
                 this,
@@ -1158,6 +1179,13 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        if (networkCallbackRegistered) {
+            try {
+                getSystemService(ConnectivityManager::class.java)
+                    .unregisterNetworkCallback(defaultNetworkCallback)
+            } catch (_: Exception) { }
+            networkCallbackRegistered = false
+        }
         if (receiverStatusRegistered) {
             unregisterReceiver(receiverStatusReceiver)
             receiverStatusRegistered = false
