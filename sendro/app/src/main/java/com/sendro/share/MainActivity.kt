@@ -468,7 +468,10 @@ class MainActivity : ComponentActivity() {
     private fun SendroScreen() {
         var activeTab by remember { mutableStateOf("home") }
         var status by remember { mutableStateOf("جاهز للمشاركة") }
-        val receiveQr = remember { createPairingQr() }
+        val receiveAddress = localIp()
+        val receiveQr = remember(receiveAddress, receiverIsRunning) {
+            if (receiverIsRunning) createPairingQr(receiveAddress) else null
+        }
         val profilePrefs = remember { getSharedPreferences("sendro_profile", MODE_PRIVATE) }
         var profileName by remember { mutableStateOf(profilePrefs.getString("name", Build.MODEL ?: "جهازي") ?: "جهازي") }
         var editProfileName by remember { mutableStateOf(profileName) }
@@ -1114,9 +1117,9 @@ class MainActivity : ComponentActivity() {
         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(20.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
     }
 
-    private fun createPairingQr(): Bitmap? {
+    private fun createPairingQr(host: String): Bitmap? {
         return try {
-            val payload = "sendro://connect?host=${localIp()}&port=$WIFI_PORT"
+            val payload = "sendro://connect?host=$host&port=$WIFI_PORT"
             val matrix = MultiFormatWriter().encode(payload, BarcodeFormat.QR_CODE, 480, 480)
             Bitmap.createBitmap(480, 480, Bitmap.Config.RGB_565).also { bitmap ->
                 for (x in 0 until 480) for (y in 0 until 480) {
