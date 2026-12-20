@@ -21,7 +21,16 @@ internal fun canFitIncomingFile(fileSizeBytes: Long, availableBytes: Long): Bool
 }
 
 internal fun encodeTransferFileName(name: String): ByteArray {
-    val encoded = name.toByteArray(Charsets.UTF_8)
+    val encodedBuffer = try {
+        Charsets.UTF_8.newEncoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .encode(java.nio.CharBuffer.wrap(name))
+    } catch (e: java.nio.charset.CharacterCodingException) {
+        throw IllegalArgumentException("File name contains invalid Unicode", e)
+    }
+    val encoded = ByteArray(encodedBuffer.remaining())
+    encodedBuffer.get(encoded)
     require(encoded.isNotEmpty() && encoded.size <= 512) {
         "File name must contain between 1 and 512 UTF-8 bytes"
     }
