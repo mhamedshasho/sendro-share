@@ -169,6 +169,20 @@ private fun QuickShortcut(icon: String, title: String, onClick: () -> Unit, modi
 
 @Composable
 private fun HomeGamePreview(onGames: () -> Unit) {
+    var selectedTab by remember { mutableStateOf(0) }
+    val allGames = listOf(
+        Triple("تحدي الأرقام", "trending", "01"),
+        Triple("ذاكرة سريعة", "offline", "02"),
+        Triple("ألغاز ذكية", "trending", "03"),
+        Triple("ترتيب الألوان", "offline", "04"),
+        Triple("اختبار التركيز", "trending", "05"),
+        Triple("لعبة الكلمات", "mine", "06")
+    )
+    val visibleGames = when (selectedTab) {
+        1 -> allGames.filter { it.second == "offline" }
+        2 -> allGames.filter { it.second == "mine" }
+        else -> allGames.filter { it.second == "trending" }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Text("مركز الألعاب", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
@@ -176,14 +190,17 @@ private fun HomeGamePreview(onGames: () -> Unit) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             listOf("رائج", "بدون إنترنت", "ألعابي").forEachIndexed { index, label ->
-                Surface(shape = RoundedCornerShape(50), color = if (index == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant) {
-                    Text(label, modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp), color = if (index == 0) Color.White else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Surface(
+                    modifier = Modifier.clickable { selectedTab = index },
+                    shape = RoundedCornerShape(50),
+                    color = if (selectedTab == index) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+                ) {
+                    Text(label, modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp), color = if (selectedTab == index) Color.White else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
-        val games = listOf("تحدي الأرقام" to "01", "ذاكرة سريعة" to "02", "ألغاز ذكية" to "03")
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            games.forEachIndexed { index, game ->
+            visibleGames.take(3).forEachIndexed { index, game ->
                 val colors = listOf(Color(0xFF315C74), Color(0xFF76548D), Color(0xFF9A5A43))
                 Box(
                     Modifier.weight(1f).aspectRatio(1f).background(colors[index], RoundedCornerShape(17.dp)).clickable(onClick = onGames).padding(10.dp),
@@ -212,13 +229,16 @@ internal fun SendroBottomNavigation(
             BottomItem("home", if (english) "Home" else "الرئيسية", "⌂", selected, onSelect, Modifier.weight(1f))
             BottomItem("downloads", if (english) "Downloads" else "تنزيل", "⇩", selected, onSelect, Modifier.weight(1f))
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                Surface(
-                    modifier = Modifier.offset(y = (-9).dp).size(54.dp).clickable { onSelect("games") },
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary,
-                    shadowElevation = 7.dp
-                ) {
-                    Box(contentAlignment = Alignment.Center) { Text("♟", color = Color.White, fontSize = 23.sp) }
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Surface(
+                        modifier = Modifier.offset(y = (-7).dp).size(48.dp).clickable { onSelect("games") },
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        shadowElevation = 7.dp
+                    ) {
+                        Box(contentAlignment = Alignment.Center) { Text("♟", color = Color.White, fontSize = 22.sp) }
+                    }
+                    Text(if (english) "Games" else "ألعاب", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 }
             }
             BottomItem("tools", if (english) "Tools" else "الأدوات", "⌁", selected, onSelect, Modifier.weight(1f))
@@ -475,6 +495,7 @@ internal fun LocalFilesHubScreen(
                             Text(android.text.format.Formatter.formatFileSize(LocalContext.current, file.sizeBytes), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (duplicates.contains(file)) Text(if (english) "Duplicate?" else "مكرر؟", color = Color(0xFFB7791F), fontSize = 9.sp)
+                        if (mode == "tools" && file.sizeBytes >= 100L * 1024L * 1024L) Text(if (english) "Large" else "كبير", color = Color(0xFFB7791F), fontSize = 9.sp)
                     }
                 }
             }
