@@ -75,6 +75,7 @@ internal fun scanUserFolder(context: Context, treeUri: Uri, maxFiles: Int = 5000
 @Composable
 internal fun SendroHomeDashboard(
     profileName: String,
+    english: Boolean,
     historyCount: Int,
     onSend: () -> Unit,
     onReceive: () -> Unit,
@@ -93,32 +94,32 @@ internal fun SendroHomeDashboard(
             ).padding(22.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("مشاركة مباشرة، بلا حدود", color = Color.White.copy(alpha = .76f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            Text("كل ملفاتك في مكان واحد.", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
-            Text("أرسل واستقبل واستكشف محتواك بسهولة من جهازك.", color = Color.White.copy(alpha = .88f), fontSize = 13.sp)
-            Text("مرحباً، $profileName", color = Color.White.copy(alpha = .76f), fontSize = 11.sp)
+            Text(if (english) "Share directly. No clutter." else "مشاركة مباشرة، بلا حدود", color = Color.White.copy(alpha = .76f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(if (english) "Your files, all in one place." else "كل ملفاتك في مكان واحد.", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
+            Text(if (english) "Send, receive and explore your content with ease." else "أرسل واستقبل واستكشف محتواك بسهولة من جهازك.", color = Color.White.copy(alpha = .88f), fontSize = 13.sp)
+            Text((if (english) "Welcome, " else "مرحباً، ") + profileName, color = Color.White.copy(alpha = .76f), fontSize = 11.sp)
         }
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            PrimaryCircleAction("↑", "إرسال", onSend)
-            PrimaryCircleAction("↓", "استلام", onReceive)
-            PrimaryCircleAction("▤", "الملفات", onFiles)
+            PrimaryCircleAction("↑", if (english) "Send" else "إرسال", onSend)
+            PrimaryCircleAction("↓", if (english) "Receive" else "استلام", onReceive)
+            PrimaryCircleAction("▤", if (english) "Files" else "الملفات", onFiles)
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                Text("الوصول السريع", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
-                Text("$historyCount عملية نقل", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                Text(if (english) "Quick access" else "الوصول السريع", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+                Text(if (english) "$historyCount transfers" else "$historyCount عملية نقل", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                QuickShortcut("⇩", "تنزيل", onDownloads, Modifier.weight(1f))
-                QuickShortcut("♫", "الموسيقى", onMusic, Modifier.weight(1f))
-                QuickShortcut("▶", "فيديو", onVideo, Modifier.weight(1f))
-                QuickShortcut("⌁", "التنظيف", onCleaner, Modifier.weight(1f))
+                QuickShortcut("⇩", if (english) "Downloads" else "تنزيل", onDownloads, Modifier.weight(1f))
+                QuickShortcut("♫", if (english) "Music" else "الموسيقى", onMusic, Modifier.weight(1f))
+                QuickShortcut("▶", if (english) "Video" else "فيديو", onVideo, Modifier.weight(1f))
+                QuickShortcut("⌁", if (english) "Cleaner" else "التنظيف", onCleaner, Modifier.weight(1f))
             }
         }
 
-        HomeGamePreview(onGames)
+        HomeGamePreview(english, onGames)
         Card(
             modifier = Modifier.fillMaxWidth().clickable(onClick = onFiles),
             shape = RoundedCornerShape(20.dp),
@@ -168,15 +169,15 @@ private fun QuickShortcut(icon: String, title: String, onClick: () -> Unit, modi
 }
 
 @Composable
-private fun HomeGamePreview(onGames: () -> Unit) {
+private fun HomeGamePreview(english: Boolean, onGames: () -> Unit) {
     var selectedTab by remember { mutableStateOf(0) }
     val allGames = listOf(
-        Triple("تحدي الأرقام", "trending", "01"),
-        Triple("ذاكرة سريعة", "offline", "02"),
-        Triple("ألغاز ذكية", "trending", "03"),
-        Triple("ترتيب الألوان", "offline", "04"),
-        Triple("اختبار التركيز", "trending", "05"),
-        Triple("لعبة الكلمات", "mine", "06")
+        Triple(if (english) "Number dash" else "تحدي الأرقام", "trending", "01"),
+        Triple(if (english) "Quick memory" else "ذاكرة سريعة", "offline", "02"),
+        Triple(if (english) "Smart puzzles" else "ألغاز ذكية", "trending", "03"),
+        Triple(if (english) "Color order" else "ترتيب الألوان", "offline", "04"),
+        Triple(if (english) "Focus test" else "اختبار التركيز", "trending", "05"),
+        Triple(if (english) "Word play" else "لعبة الكلمات", "mine", "06")
     )
     val visibleGames = when (selectedTab) {
         1 -> allGames.filter { it.second == "offline" }
@@ -185,11 +186,11 @@ private fun HomeGamePreview(onGames: () -> Unit) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("مركز الألعاب", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
-            TextButton(onClick = onGames) { Text("عرض الكل") }
+            Text(if (english) "Games center" else "مركز الألعاب", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+            TextButton(onClick = onGames) { Text(if (english) "See all" else "عرض الكل") }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            listOf("رائج", "بدون إنترنت", "ألعابي").forEachIndexed { index, label ->
+            listOf(if (english) "Trending" else "رائج", if (english) "Offline" else "بدون إنترنت", if (english) "My games" else "ألعابي").forEachIndexed { index, label ->
                 Surface(
                     modifier = Modifier.clickable { selectedTab = index },
                     shape = RoundedCornerShape(50),
@@ -210,7 +211,7 @@ private fun HomeGamePreview(onGames: () -> Unit) {
                 }
             }
         }
-        Text("ألعاب تجريبية بواجهات أصلية. يمكن إضافة روابط ألعاب HTML5 من صفحة الألعاب.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+        Text(if (english) "Original demo artwork. Add an HTTPS HTML5 game URL in the Games page." else "ألعاب تجريبية بواجهات أصلية. يمكن إضافة روابط ألعاب HTML5 من صفحة الألعاب.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
     }
 }
 
@@ -267,16 +268,14 @@ internal fun GamesHubScreen(
     english: Boolean,
     onOpenUrl: (String) -> Unit
 ) {
-    val games = remember {
-        listOf(
-            "تحدي الأرقام" to "offline",
-            "ذاكرة سريعة" to "offline",
-            "ألغاز ذكية" to "trending",
-            "ترتيب الألوان" to "offline",
-            "اختبار التركيز" to "trending",
-            "لعبة الكلمات" to "trending"
-        )
-    }
+    val games = listOf(
+        (if (english) "Number dash" else "تحدي الأرقام") to "offline",
+        (if (english) "Quick memory" else "ذاكرة سريعة") to "offline",
+        (if (english) "Smart puzzles" else "ألغاز ذكية") to "trending",
+        (if (english) "Color order" else "ترتيب الألوان") to "offline",
+        (if (english) "Focus test" else "اختبار التركيز") to "trending",
+        (if (english) "Word play" else "لعبة الكلمات") to "trending"
+    )
     val context = LocalContext.current
     val gamePrefs = remember { context.getSharedPreferences("sendro_games", Context.MODE_PRIVATE) }
     val saved = remember { mutableStateListOf<String>().apply { addAll(gamePrefs.getStringSet("saved_names", emptySet()).orEmpty()) } }
@@ -409,7 +408,7 @@ internal fun GameWebViewDialog(url: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("لعبة HTML5") },
+        title = { Text("HTML5 game") },
         text = {
             AndroidView(
                 modifier = Modifier.fillMaxWidth().height(480.dp),
