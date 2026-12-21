@@ -191,8 +191,8 @@ class MainActivity : ComponentActivity() {
                     .apply()
                 if (AppUpdateChecker.isNewerVersion(update.version, BuildConfig.VERSION_NAME)) {
                     availableUpdate = update
-                    if (prefs.getString("last_notified_tag", null) != update.tag) {
-                        postUpdateNotification(update)
+                    if (prefs.getString("last_notified_tag", null) != update.tag &&
+                        postUpdateNotification(update)) {
                         prefs.edit().putString("last_notified_tag", update.tag).apply()
                     }
                 } else {
@@ -206,9 +206,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun postUpdateNotification(update: AppUpdateInfo) {
+    private fun postUpdateNotification(update: AppUpdateInfo): Boolean {
         if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
         val releaseIntent = PendingIntent.getActivity(
             this, UPDATE_NOTIFICATION_ID,
             Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)),
@@ -223,9 +223,12 @@ class MainActivity : ComponentActivity() {
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
-        try { NotificationManagerCompat.from(this).notify(UPDATE_NOTIFICATION_ID, notification) }
-        catch (_: SecurityException) { /* The in-app update prompt remains available. */ }
-    }
+        return try {
+            NotificationManagerCompat.from(this).notify(UPDATE_NOTIFICATION_ID, notification)
+            true
+        } catch (_: SecurityException) {
+            false // The in-app update prompt remains available.
+        }
 
     private fun openUpdateDetails(update: AppUpdateInfo) {
         try {
