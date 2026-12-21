@@ -1,34 +1,44 @@
 # SENDRO Android Preview — Release notes
 
-## Included in this preview
+## Included functionality
 
-- Direct multi-file transfer over local Wi-Fi (TCP) and Bluetooth Classic (paired devices).
-- Nearby SENDRO receiver discovery on supported local networks, with manual IP fallback.
-- QR code display on the receiving screen and QR scanning on the sending screen to fill the receiver address.
-- Scanned QR addresses are validated as private or IPv4 link-local network addresses before being accepted by the sender.
-- Incoming transfer approval or rejection before a file is saved.
-- Transfer progress, speed feedback, cancellation, and completion notifications.
-- SHA-256 content verification to detect accidental corruption.
-- Received files saved to `Downloads/SENDRO`.
-- Local history of the latest 30 completed transfers.
-- Local device profile name and three appearance themes.
-- Installed-app export where Android permits it; split APK packages are shared as ZIP archives.
-- No account, cloud service, backend, advertisements, or promotional notifications.
+- Android application built with Kotlin and Jetpack Compose.
+- Local Wi-Fi file transfer over TCP with SENDRO QR pairing.
+- Nearby SENDRO receiver discovery using Android NSD/mDNS on a shared local network.
+- Short-lived, one-use 256-bit pairing credentials carried by SENDRO QR codes.
+- HMAC-SHA256 proof-of-possession handshake and per-session AES-256-GCM authenticated frames for the Wi-Fi path.
+- Explicit receiver approval or rejection before incoming file content is accepted.
+- Multi-file Wi-Fi transfer with progress, speed, cancellation, and SHA-256 whole-file verification.
+- Bluetooth Classic RFCOMM transfer to already-paired devices. Bluetooth remains on the legacy, unencrypted protocol.
+- System file and folder selection, folder ZIP packaging, and installed-app export where Android permits it.
+- Received files saved under `Downloads/SENDRO`.
+- Local history of the latest 30 successful transfers.
+- Three appearance themes, device profile name, and update checks.
+- No account, cloud service, advertising, analytics SDK, or promotional notifications.
+
+## File selection and preview notes
+
+The selection list now identifies file categories and extensions, shows file sizes, and loads bounded image/video thumbnails. Audio and video duration metadata is displayed when available. APK previews attempt to read the embedded application label and icon. A missing or unreadable thumbnail does not prevent transfer.
+
+The current picker implementation stages selected document URIs into app cache for transfer. It does not yet retain persistable URI grants as the long-term selection model; large selections can therefore consume temporary cache storage.
+
+## QR and SHAREit compatibility
+
+The scanner accepts SENDRO's own pairing URI only. SHAREit QR payloads, SHAREit device discovery, authentication, and transfer protocol compatibility are not implemented or verified. Reading a QR image is not equivalent to being able to connect to the device represented by that QR code.
 
 ## Requirements and known limitations
 
 - Android 10 (API 29) or newer.
-- Wi-Fi peers must be reachable on the same local network. Client isolation, guest networks, VPN routing, or firewall rules can prevent discovery or transfer.
-- Bluetooth devices must be paired in Android settings.
-- The receiver must be running and each incoming transfer requires user approval.
-- QR currently carries the local IP address and port only. It is not authenticated pairing and does not prove device identity.
-- Transfers are **not end-to-end encrypted** and peers are **not cryptographically authenticated**. SHA-256 here detects accidental corruption; it is not protection against a malicious peer.
-- Interrupted transfers cannot currently resume.
-- Real-device interoperability, background behavior, and performance still require manual testing.
+- Wi-Fi peers must be reachable on the same local network; client isolation, guest networks, VPN routing, or firewall rules can prevent discovery or transfer.
+- Wi-Fi authenticated encryption is experimental and has not received an independent cryptographic audit or comprehensive physical-device interoperability validation.
+- Bluetooth Classic is not end-to-end encrypted or cryptographically authenticated. Do not use it for sensitive transfers.
+- Interrupted transfers cannot currently resume; a failed transfer must be restarted.
+- The receiver runs as a foreground service subject to Android lifecycle and execution limits.
+- Real-device interoperability, camera scanning, notifications, Bluetooth behavior, and performance require manual validation on physical Android devices.
 
 ## Build and signing
 
-- CI runs unit tests before assembling the APK.
-- The current release APK is signed with the debug signing key and is for testing only.
-- Do not treat this preview as a production or security-reviewed release.
-- Windows desktop support is planned and is not included in this Android APK.
+- GitHub Actions runs unit tests and assembles an APK.
+- Without the configured owner-controlled signing secrets, CI produces a debug preview APK only.
+- A successful CI build does not prove real-device interoperability or production security.
+- Do not distribute a debug-signed preview as a production release.
