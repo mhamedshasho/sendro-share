@@ -195,7 +195,12 @@ class MainActivity : ComponentActivity() {
                 if (now - prefs.getLong("last_check", 0L) < sixHours) {
                     if (cachedTag != null && cachedVersion != null && cachedUrl != null &&
                         AppUpdateChecker.isNewerVersion(cachedVersion, BuildConfig.VERSION_NAME)) {
-                        availableUpdate = AppUpdateInfo(cachedTag, cachedVersion, cachedName ?: "SENDRO $cachedVersion", cachedUrl)
+                        val cachedUpdate = AppUpdateInfo(cachedTag, cachedVersion, cachedName ?: "SENDRO $cachedVersion", cachedUrl)
+                        availableUpdate = cachedUpdate
+                        if (prefs.getString("last_notified_tag", null) != cachedTag &&
+                            postUpdateNotification(cachedUpdate)) {
+                            prefs.edit().putString("last_notified_tag", cachedTag).apply()
+                        }
                     }
                     return@launch
                 }
