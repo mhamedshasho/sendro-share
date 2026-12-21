@@ -51,28 +51,64 @@ jobs:
       - name: Run unit tests
         run: gradle testDebugUnitTest --no-daemon
 
-      - name: Build release APK
-        run: gradle assembleRelease --no-daemon -PsendroVersionCode=${{ github.run_number }} -PsendroVersionName=0.1.${{ github.run_number }}
+      - name: Decode persistent upload keystore
+        if: ${{ secrets.SENDRO_KEYSTORE_BASE64 != '' }}
+        env:
+          SENDRO_KEYSTORE_BASE64: ${{ secrets.SENDRO_KEYSTORE_BASE64 }}
+        run: |
+          echo "$SENDRO_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/sendro-upload.jks"
+          test -s "$RUNNER_TEMP/sendro-upload.jks"
 
-      - name: Upload APK artifact
+      - name: Build signed release APK
+        if: ${{ secrets.SENDRO_KEYSTORE_BASE64 != '' && secrets.SENDRO_KEYSTORE_PASSWORD != '' && secrets.SENDRO_KEY_ALIAS != '' && secrets.SENDRO_KEY_PASSWORD != '' }}
+        env:
+          SENDRO_KEYSTORE_PASSWORD: ${{ secrets.SENDRO_KEYSTORE_PASSWORD }}
+          SENDRO_KEY_ALIAS: ${{ secrets.SENDRO_KEY_ALIAS }}
+          SENDRO_KEY_PASSWORD: ${{ secrets.SENDRO_KEY_PASSWORD }}
+        run: |
+          gradle assembleRelease --no-daemon \
+            -PsendroVersionCode=${{ github.run_number }} \
+            -PsendroVersionName=0.1.${{ github.run_number }} \
+            -PSENDRO_KEYSTORE_FILE="$RUNNER_TEMP/sendro-upload.jks" \
+            -PSENDRO_KEYSTORE_PASSWORD="$SENDRO_KEYSTORE_PASSWORD" \
+            -PSENDRO_KEY_ALIAS="$SENDRO_KEY_ALIAS" \
+            -PSENDRO_KEY_PASSWORD="$SENDRO_KEY_PASSWORD"
+
+      - name: Build debug APK (no release signing key configured)
+        if: ${{ secrets.SENDRO_KEYSTORE_BASE64 == '' || secrets.SENDRO_KEYSTORE_PASSWORD == '' || secrets.SENDRO_KEY_ALIAS == '' || secrets.SENDRO_KEY_PASSWORD == '' }}
+        run: gradle assembleDebug --no-daemon -PsendroVersionCode=${{ github.run_number }} -PsendroVersionName=0.1.${{ github.run_number }}
+
+      - name: Upload signed release APK
+        if: ${{ secrets.SENDRO_KEYSTORE_BASE64 != '' && secrets.SENDRO_KEYSTORE_PASSWORD != '' && secrets.SENDRO_KEY_ALIAS != '' && secrets.SENDRO_KEY_PASSWORD != '' }}
         uses: actions/upload-artifact@v4
         with:
-          name: SENDRO-Android-APK
+          name: SENDRO-Android-SIGNED-RELEASE
           path: sendro/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
 
+      - name: Upload debug preview APK
+        if: ${{ secrets.SENDRO_KEYSTORE_BASE64 == '' || secrets.SENDRO_KEYSTORE_PASSWORD == '' || secrets.SENDRO_KEY_ALIAS == '' || secrets.SENDRO_KEY_PASSWORD == '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: SENDRO-Android-DEBUG-PREVIEW
+          path: sendro/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Publish versioned GitHub release
+        if: ${{ secrets.SENDRO_KEYSTORE_BASE64 != '' && secrets.SENDRO_KEYSTORE_PASSWORD != '' && secrets.SENDRO_KEY_ALIAS != '' && secrets.SENDRO_KEY_PASSWORD != '' }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v0.1.${{ github.run_number }}
-          name: SENDRO v0.1.${{ github.run_number }} — Android Preview
+          name: SENDRO v0.1.${{ github.run_number }} — Android
           prerelease: true
           make_latest: false
           files: sendro/app/build/outputs/apk/release/app-release.apk
           body_path: RELEASE_NOTES.md
 
       - name: Update rolling latest release
+        if: ${{ secrets.SENDRO_KEYSTORE_BASE64 != '' && secrets.SENDRO_KEYSTORE_PASSWORD != '' && secrets.SENDRO_KEY_ALIAS != '' && secrets.SENDRO_KEY_PASSWORD != '' }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: sendro-latest
