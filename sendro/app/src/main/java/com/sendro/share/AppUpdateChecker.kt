@@ -13,22 +13,40 @@ data class AppUpdateInfo(
 
 object AppUpdateChecker {
     private const val RELEASES_API = "https://api.github.com/repos/mhamedshasho/sendro-share/releases?per_page=30"
-    private val versionPattern = Regex("^v?(\\d+)\\.(\\d+)\\.(\\d+)(?:[-+].*)?$")
+    private val versionPattern = Regex("^v?(\\d+)\\.(\\d+)\\.(\\d+)(?:-([0-9A-Za-z.-]+))?(?:\\+[0-9A-Za-z.-]+)?$")
+
+    private data class ParsedVersion(
+        val major: Int,
+        val minor: Int,
+        val patch: Int,
+        val isPrerelease: Boolean
+    )
 
     fun isNewerVersion(candidate: String, installed: String): Boolean {
-        val candidateParts = parseVersion(candidate) ?: return false
-        val installedParts = parseVersion(installed) ?: return false
-        for (index in 0..2) {
-            if (candidateParts[index] != installedParts[index]) {
-                return candidateParts[index] > installedParts[index]
-            }
-        }
-        return false
+        val candidateVersion = parseVersion(candidate) ?: return false
+        val installedVersion = parseVersion(installed) ?: return false
+        val numericComparison = compareNumeric(candidateVersion, installedVersion)
+        if (numericComparison != 0) return numericComparison > 0
+        // A stable release outranks a development/pre-release build with the same numbers.
+        return installedVersion.isPrerelease && !candidateVersion.isPrerelease
     }
 
-    private fun parseVersion(value: String): List<Int>? {
+    private fun parseVersion(value: String): ParsedVersion? {
         val match = versionPattern.matchEntire(value.trim()) ?: return null
-        return (1..3).map { match.groupValues[it].toIntOrNull() ?: return null }
+        return ParsedVersion(
+            major = match.groupValues[1].toIntOrNull() ?: return null,
+            minor = match.groupValues[2].toIntOrNull() ?: return null,
+            patch = match.groupValues[3].toIntOrNull() ?: return null,
+            isPrerelease = match.groupValues[4].isNotEmpty()
+        )
+    }
+
+    private fun compareNumeric(left: ParsedVersion, right: ParsedVersion): Int {
+        val major = left.major.compareTo(right.major)
+        if (major != 0) return major
+        val minor = left.minor.compareTo(right.minor)
+        if (minor != 0) return minor
+        return left.patch.compareTo(right.patch)
     }
 
     fun fetchLatestRelease(): AppUpdateInfo? {
@@ -71,10 +89,12 @@ object AppUpdateChecker {
     private fun compareVersions(left: String, right: String): Int {
         val a = parseVersion(left) ?: return -1
         val b = parseVersion(right) ?: return 1
-        for (index in 0..2) {
-            val comparison = a[index].compareTo(b[index])
-            if (comparison != 0) return comparison
+        val numeric = compareNumeric(a, b)
+        if (numeric != 0) return numeric
+        return when {
+            a.isPrerelease && !b.isPrerelease -> -1
+            !a.isPrerelease && b.isPrerelease -> 1
+            else -> 0
         }
-        return 0
     }
 }
