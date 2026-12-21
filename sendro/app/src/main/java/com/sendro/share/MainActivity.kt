@@ -886,7 +886,7 @@ class MainActivity : ComponentActivity() {
                         CardBlock {
                             Text("تنبيه أمان مهم", color = Color(0xFFB45309), fontWeight = FontWeight.Bold)
                             Text(
-                                "الاتصال الحالي غير مشفّر ولا يتحقق تشفيرياً من هوية الجهاز الآخر. وافق فقط على طلب من شخص تعرفه، ولا ترسل ملفات حساسة أو سرية عبر هذه النسخة.",
+                                "يستخدم Wi-Fi اقتران SENDRO برمز QR مؤقتاً أحادي الاستخدام ومصافحة HMAC-SHA256 وإطارات AES-256-GCM موثّقة. لا تزال المراجعة الأمنية المستقلة واختبارات الأجهزة الحقيقية مطلوبة. Bluetooth Classic في هذه النسخة لا يستخدم هذا التشفير؛ لا ترسل عبره معلومات حساسة.",
                                 color = Ink,
                                 fontSize = 12.sp
                             )
@@ -924,40 +924,21 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                             selectedFiles.forEachIndexed { index, file ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().background(Canvas, RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    val extension = file.extension.lowercase()
-                                    val fileIcon = when (extension) {
-                                        "jpg", "jpeg", "png", "webp", "gif" -> "🖼️"
-                                        "mp4", "mkv", "mov", "webm" -> "🎬"
-                                        "mp3", "wav", "m4a", "ogg" -> "🎵"
-                                        "apk", "aab" -> "📱"
-                                        "zip", "rar", "7z" -> "🗜️"
-                                        else -> "📄"
-                                    }
-                                    Text(fileIcon, fontSize = 20.sp)
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(file.name, color = Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                        Text(android.text.format.Formatter.formatFileSize(this@MainActivity, file.length()), color = Color.Gray, fontSize = 10.sp)
-                                    }
-                                    TextButton(
-                                        enabled = !isTransferring,
-                                        onClick = {
-                                            selectedFiles = selectedFiles.filterIndexed { itemIndex, _ -> itemIndex != index }
-                                            scope.launch {
-                                                withContext(Dispatchers.IO) {
-                                                    try {
-                                                        val cacheRoot = cacheDir.canonicalPath + File.separator
-                                                        if (file.canonicalPath.startsWith(cacheRoot)) file.delete()
-                                                    } catch (_: Exception) { }
-                                                }
+                                SelectedFileRow(
+                                    file = file,
+                                    enabled = !isTransferring,
+                                    onRemove = {
+                                        selectedFiles = selectedFiles.filterIndexed { itemIndex, _ -> itemIndex != index }
+                                        scope.launch {
+                                            withContext(Dispatchers.IO) {
+                                                try {
+                                                    val cacheRoot = cacheDir.canonicalPath + File.separator
+                                                    if (file.canonicalPath.startsWith(cacheRoot)) file.delete()
+                                                } catch (_: Exception) { }
                                             }
                                         }
-                                    ) { Text("إزالة", color = Color(0xFFB04438), fontSize = 11.sp) }
-                                }
+                                    }
+                                )
                             }
                             TextButton(
                                 enabled = !isTransferring,
