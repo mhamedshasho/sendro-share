@@ -681,6 +681,11 @@ class MainActivity : ComponentActivity() {
         var profileName by remember { mutableStateOf(profilePrefs.getString("name", Build.MODEL ?: "جهازي") ?: "جهازي") }
         var editProfileName by remember { mutableStateOf(profileName) }
         var showSettings by remember { mutableStateOf(false) }
+        var englishUi by remember { mutableStateOf(profilePrefs.getBoolean("english_ui", false)) }
+        var selectedFolderUri by remember { mutableStateOf<Uri?>(null) }
+        var storageScan by remember { mutableStateOf<StorageScanResult?>(null) }
+        var selectedFolderLabel by remember { mutableStateOf<String?>(null) }
+        var gameUrlToOpen by remember { mutableStateOf<String?>(null) }
         LaunchedEffect(receiverServiceStatus) {
             if (receiverServiceStatus.isNotBlank()) status = receiverServiceStatus
         }
@@ -755,6 +760,25 @@ class MainActivity : ComponentActivity() {
                 } catch (e: Exception) { status = "Could not archive folder: ${e.localizedMessage}" }
             }
         }
+        val browseFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) scope.launch {
+                try {
+                    try {
+                        contentResolver.takePersistableUriPermission(
+                            uri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                        )
+                    } catch (_: Exception) { }
+                    val result = withContext(Dispatchers.IO) { scanUserFolder(this@MainActivity, uri) }
+                    selectedFolderUri = uri
+                    storageScan = result
+                    selectedFolderLabel = androidx.documentfile.provider.DocumentFile.fromTreeUri(this@MainActivity, uri)?.name ?: "المجلد المحدد"
+                    status = "اكتمل فحص ${result.files.size} ملف"
+                } catch (e: Exception) {
+                    status = "تعذّر فحص المجلد: ${e.localizedMessage ?: "خطأ غير معروف"}"
+                }
+            }
+        }
         val nearbyWifiPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) {
                 isDiscovering = true
@@ -781,96 +805,37 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        CompositionLocalProvider(LocalLayoutDirection provides if (englishUi) LayoutDirection.Ltr else LayoutDirection.Rtl) {
         MaterialTheme(colorScheme = lightColorScheme(primary = Forest, secondary = Green, background = Canvas, surface = Color.White)) {
             Surface(modifier = Modifier.fillMaxSize(), color = Canvas) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(Modifier.fillMaxSize()) {
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(48.dp).background(Forest, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
-                            Text("S", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
+                        Box(Modifier.size(42.dp).background(Forest, RoundedCornerShape(15.dp)), contentAlignment = Alignment.Center) {
+                            Text("S", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
                         }
                         Spacer(Modifier.width(10.dp))
                         Column {
                             Text("SENDRO", fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, color = Forest, letterSpacing = 1.2.sp)
-                            Text(profileName, color = Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text(if (englishUi) "Direct sharing" else "مشاركة مباشرة", color = Ink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                         }
                         Spacer(Modifier.weight(1f))
-                        Text("بدون إعلانات", color = Green, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        IconButton(onClick = { editProfileName = profileName; showSettings = true }) {
-                            Text("⚙", color = Forest, fontSize = 23.sp)
-                        }
+                        IconButton(onClick = { activeTab = "games" }) { Text("▦", color = Forest, fontSize = 23.sp) }
+                        IconButton(onClick = { editProfileName = profileName; showSettings = true }) { Text("⚙", color = Forest, fontSize = 23.sp) }
                     }
                     if (activeTab == "home") {
-                        Column(
-                            Modifier.fillMaxWidth().background(Forest, RoundedCornerShape(26.dp)).padding(22.dp),
-                            verticalArrangement = Arrangement.spacedBy(9.dp)
-                        ) {
-                            Text("SENDRO · مشاركة مباشرة", color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                            Text("انقل ملفاتك في ثوانٍ", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
-                            Text("صورك وفيديوهاتك وملفاتك — مباشرة بين الأجهزة، بلا حسابات أو إعلانات.", color = Color.White.copy(alpha = 0.88f), fontSize = 13.sp)
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Button(
-                                onClick = { activeTab = "send" },
-                                modifier = Modifier.weight(1f).height(150.dp),
-                                shape = RoundedCornerShape(22.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Forest)
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("↑", fontSize = 34.sp, fontWeight = FontWeight.Bold)
-                                    Text("إرسال", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
-                                    Text("اختر الملفات", fontSize = 11.sp)
-                                }
-                            }
-                            Button(
-                                onClick = { activeTab = "receive" },
-                                modifier = Modifier.weight(1f).height(150.dp),
-                                shape = RoundedCornerShape(22.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF20232A), contentColor = Color.White)
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("↓", fontSize = 34.sp, fontWeight = FontWeight.Bold)
-                                    Text("استقبال", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
-                                    Text("اكتشف الأجهزة", fontSize = 11.sp)
-                                }
-                            }
-                        }
-                        OutlinedButton(
-                            onClick = { activeTab = "history" },
-                            modifier = Modifier.fillMaxWidth().height(58.dp),
-                            shape = RoundedCornerShape(17.dp)
-                        ) {
-                            Text("الملفات المرسلة والمستلمة  ·  ${transferHistory.size}", fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Text("هذا الجهاز: $profileName  ·  بدون إعلانات", color = Color.Gray, fontSize = 12.sp)
-                        CardBlock {
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("آخر عمليات النقل", color = Forest, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                                TextButton(onClick = { activeTab = "history" }) { Text("عرض الكل", color = Green, fontSize = 11.sp) }
-                            }
-                            if (transferHistory.isEmpty()) {
-                                Text("ستظهر هنا الملفات التي ترسلها أو تستقبلها.", color = Color.Gray, fontSize = 12.sp)
-                            } else {
-                                transferHistory.take(3).forEach { entry ->
-                                    Row(
-                                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(if (entry.direction.contains("إرسال")) "↑" else "↓", color = Green, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                                        Column(Modifier.weight(1f)) {
-                                            Text(entry.name, color = Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                            Text(entry.direction, color = Color.Gray, fontSize = 10.sp)
-                                        }
-                                        Text(android.text.format.Formatter.formatFileSize(this@MainActivity, entry.sizeBytes), color = Color.Gray, fontSize = 10.sp)
-                                    }
-                                }
-                            }
-                        }
+                        SendroHomeDashboard(
+                            profileName = profileName,
+                            historyCount = transferHistory.size,
+                            onSend = { activeTab = "send" },
+                            onReceive = { activeTab = "receive" },
+                            onFiles = { activeTab = "history" },
+                            onDownloads = { activeTab = "downloads" },
+                            onMusic = { activeTab = "music" },
+                            onVideo = { activeTab = "video" },
+                            onCleaner = { activeTab = "tools" },
+                            onGames = { activeTab = "games" }
+                        )
                     }
                     if (activeTab != "home") {
                         TextButton(onClick = { activeTab = "home" }, modifier = Modifier.fillMaxWidth()) {
@@ -1251,6 +1216,39 @@ class MainActivity : ComponentActivity() {
                         Spacer(Modifier.height(5.dp)); Text(status, color = Ink, fontSize = 13.sp)
                     }
                     }
+                    if (activeTab == "downloads" || activeTab == "music" || activeTab == "video" || activeTab == "tools") {
+                        LocalFilesHubScreen(
+                            mode = activeTab,
+                            english = englishUi,
+                            folderLabel = selectedFolderLabel,
+                            result = storageScan,
+                            onChooseFolder = { browseFolderPicker.launch(selectedFolderUri) },
+                            onOpenFile = { item ->
+                                try {
+                                    val mime = item.mimeType ?: contentResolver.getType(item.uri) ?: "*/*"
+                                    startActivity(Intent(Intent.ACTION_VIEW).apply {
+                                        setDataAndType(item.uri, mime)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    })
+                                } catch (_: Exception) {
+                                    status = "لا يوجد تطبيق مناسب لفتح هذا الملف"
+                                }
+                            }
+                        )
+                    }
+                    if (activeTab == "games") {
+                        GamesHubScreen(english = englishUi, onOpenUrl = { gameUrlToOpen = it })
+                    }
+                    if (activeTab == "account") {
+                        CardBlock {
+                            Text(if (englishUi) "Device account" else "حساب الجهاز", fontWeight = FontWeight.Bold, color = Forest)
+                            Text(profileName, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Ink)
+                            Text(if (englishUi) "Local profile only. No account or cloud sign-in is required." else "ملف محلي فقط. لا يحتاج SENDRO إلى حساب أو تسجيل دخول سحابي.", fontSize = 12.sp, color = Color.Gray)
+                            Button(onClick = { editProfileName = profileName; showSettings = true }, modifier = Modifier.fillMaxWidth()) {
+                                Text(if (englishUi) "Profile and settings" else "الملف الشخصي والإعدادات")
+                            }
+                        }
+                    }
                     if (activeTab == "history") {
                     CardBlock {
                         Text("الملفات المرسلة والمستلمة", color = Forest, fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -1287,6 +1285,18 @@ class MainActivity : ComponentActivity() {
                     }
                     }
                     Text("SENDRO · مشاركة بسيطة، لا شيء أكثر.", modifier = Modifier.align(Alignment.CenterHorizontally), color = Color(0xFF87928C), fontSize = 11.sp)
+                }
+                SendroBottomNavigation(
+                    selected = when (activeTab) {
+                        "downloads", "music", "video" -> "downloads"
+                        "games" -> "games"
+                        "tools" -> "tools"
+                        "account" -> "account"
+                        else -> "home"
+                    },
+                    english = englishUi,
+                    onSelect = { activeTab = it }
+                )
                 }
                 if (showClearHistoryDialog) {
                     AlertDialog(
@@ -1395,6 +1405,9 @@ class MainActivity : ComponentActivity() {
             }
         }
         }
+        gameUrlToOpen?.let { url ->
+            GameWebViewDialog(url = url, onDismiss = { gameUrlToOpen = null })
+        }
         if (showSettings) {
             AlertDialog(
                 onDismissRequest = { showSettings = false },
@@ -1404,6 +1417,20 @@ class MainActivity : ComponentActivity() {
                         Text("الحساب المحلي", color = Forest, fontWeight = FontWeight.Bold)
                         Text("اسم الجهاز الذي سيظهر للأجهزة القريبة.", color = Color.Gray, fontSize = 12.sp)
                         OutlinedTextField(value = editProfileName, onValueChange = { editProfileName = it.take(28) }, label = { Text("اسم الجهاز") }, singleLine = true)
+                        Text("اللغة / Language", color = Forest, fontWeight = FontWeight.Bold)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = !englishUi, onClick = {
+                                englishUi = false
+                                profilePrefs.edit().putBoolean("english_ui", false).apply()
+                            })
+                            Text("العربية", color = Ink)
+                            Spacer(Modifier.width(14.dp))
+                            RadioButton(selected = englishUi, onClick = {
+                                englishUi = true
+                                profilePrefs.edit().putBoolean("english_ui", true).apply()
+                            })
+                            Text("English", color = Ink)
+                        }
                         Text("المظهر", color = Forest, fontWeight = FontWeight.Bold)
                         listOf("black_red" to "أسود وأحمر", "white_red" to "أبيض وأحمر", "blue_white" to "أزرق وأبيض").forEach { (key, label) ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
