@@ -65,3 +65,29 @@ Use the repository's `REAL_DEVICE_TEST_PLAN.md` before considering the app ready
 ## Release notes
 
 See the repository-root `RELEASE_NOTES.md` and GitHub Releases for the exact build contents and signing status.
+
+
+## Redesigned SENDRO content hub (current preview)
+
+The Android UI remains native Kotlin + Jetpack Compose to preserve the existing transfer engine. The dashboard now has:
+- Three circular actions for Send, Receive, and Transfer History.
+- Quick shortcuts for Downloads, Music, Video, and Storage Cleaner.
+- A five-destination bottom bar with an elevated Games destination.
+- A mock game catalog with original color-block artwork, Trending / Offline / My Games filters, and persisted favorites.
+- User-supplied HTTPS HTML5 game URLs opened in an Android WebView with file/content access disabled, mixed content blocked, and Safe Browsing enabled.
+- Arabic as the default RTL layout and an English/LTR setting. The new dashboard, navigation, Games and storage hub have Arabic/English labels; legacy transfer workflows still contain Arabic-only strings and need a complete localization pass.
+- A local folder browser powered by Android Storage Access Framework. Folder grants are persisted when Android permits it. The storage analyzer flags same-name/same-size duplicate candidates and files at least 100 MiB; candidates are never deleted automatically.
+
+The game catalog tiles are mock entries, not bundled playable games. A tile becomes playable only after the user supplies an HTTPS game URL. No third-party game artwork or game code is bundled.
+
+## Platform integration boundaries and TODOs
+
+- **Wi-Fi Direct:** not implemented. Current discovery uses Android NSD/mDNS and current transfer uses TCP on the same reachable local network. Add Wi-Fi Direct only as a separate, tested transport with explicit capability checks and user-visible fallback.
+- **Multipeer Connectivity:** iOS-only framework; this Android app cannot use it. A future iOS client would need a separate native implementation and a shared, versioned SENDRO protocol.
+- **Nearby Share / Quick Share:** SENDRO does not call or impersonate the proprietary system sharing service. The Android Sharesheet can be considered as an explicit user handoff, not as a guaranteed programmatic peer-to-peer transport.
+- **Storage Access Framework (SAF):** folder browsing now uses `ACTION_OPEN_DOCUMENT_TREE` via Compose's `OpenDocumentTree` contract and attempts to persist URI permissions. The send picker still stages picked document content into app cache for the current transfer pipeline; migrate that pipeline to URI-backed streaming before claiming large-file/no-copy support.
+- **Media indexing:** current Downloads/Music/Video views inspect the folder the user explicitly selected. They do not silently crawl all device storage or private app directories.
+- **Cleaner:** duplicate detection is a review heuristic based on filename and size, not a cryptographic content match. Large-file threshold is 100 MiB. No automatic deletion or fake device-boost operation exists.
+- **Game sandbox:** only HTTPS URLs are accepted. WebView file/content access is disabled and mixed content is blocked. Remote game pages remain untrusted web content; review their origin before opening.
+- **Localization:** finish translating legacy send, receive, Bluetooth, QR, and history dialogs before claiming complete English localization.
+- **Release verification:** run the Android CI and APK workflows on the latest commit, inspect their actual job results and APK artifact, then perform physical-device testing. Do not treat a queued workflow as a successful build.
