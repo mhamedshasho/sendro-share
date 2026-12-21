@@ -560,9 +560,6 @@ class MainActivity : ComponentActivity() {
             ActivityResultContracts.RequestPermission()
         ) { granted ->
             status = if (granted) "تم تفعيل إشعارات النقل" else "يمكنك تفعيل الإشعارات لاحقاً من إعدادات الهاتف"
-            if (granted && activeTab == "receive") {
-                startWifiReceiver { message -> status = message }
-            }
         }
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
             if (uris.isNotEmpty()) scope.launch {
@@ -627,8 +624,8 @@ class MainActivity : ComponentActivity() {
                     discoverNearby { peers -> runOnUiThread { nearbyPeers = peers } }
                 }
             } else if (activeTab == "receive" && !receiverIsRunning) {
-                if (hasNotificationPermission()) startWifiReceiver { message -> status = message }
-                else notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                // Receiving must not depend on optional notification permission.
+                startWifiReceiver { message -> status = message }
             }
         }
 
@@ -1017,7 +1014,7 @@ class MainActivity : ComponentActivity() {
                             status = "تم نسخ عنوان الاستقبال"
                         }, modifier = Modifier.fillMaxWidth().height(44.dp), shape = RoundedCornerShape(14.dp)) { Text("نسخ عنوان الاستقبال") }
                         Button(
-                            onClick = { if (!hasNotificationPermission()) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) else startWifiReceiver { message -> runOnUiThread { status = message; notifyForStatus(message) } } },
+                            onClick = { startWifiReceiver { message -> runOnUiThread { status = message; notifyForStatus(message) } } },
                             enabled = !receiverIsRunning,
                             modifier = Modifier.fillMaxWidth().height(46.dp),
                             shape = RoundedCornerShape(14.dp)
