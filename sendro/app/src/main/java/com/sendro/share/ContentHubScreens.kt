@@ -257,7 +257,14 @@ internal fun GamesHubScreen(
             "لعبة الكلمات" to "trending"
         )
     }
-    val saved = remember { mutableStateListOf<String>() }
+    val context = LocalContext.current
+    val gamePrefs = remember { context.getSharedPreferences("sendro_games", Context.MODE_PRIVATE) }
+    val saved = remember { mutableStateListOf<String>().apply { addAll(gamePrefs.getStringSet("saved_names", emptySet()).orEmpty()) } }
+    val savedUrls = remember {
+        saved.associateWith { name -> gamePrefs.getString("url_$name", null).orEmpty() }.toMutableMap()
+    }
+    var selectedGame by remember { mutableStateOf<String?>(null) }
+    var selectedGameUrl by remember { mutableStateOf("") }
     var tab by remember { mutableStateOf("trending") }
     var showAdd by remember { mutableStateOf(false) }
     var gameName by remember { mutableStateOf("") }
@@ -289,8 +296,9 @@ internal fun GamesHubScreen(
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Box(
                                 Modifier.fillMaxWidth().aspectRatio(1f).background(palette[(rowIndex * 3 + columnIndex) % palette.size], RoundedCornerShape(17.dp)).clickable {
-                                    val savedUrl = gameUrl.takeIf { it.startsWith("https://") }
-                                    if (savedUrl != null) onOpenUrl(savedUrl)
+                                    val savedUrl = savedUrls[item.first]
+                                    if (!savedUrl.isNullOrBlank()) onOpenUrl(savedUrl)
+                                    else { selectedGame = item.first; selectedGameUrl = "" }
                                 }.padding(9.dp),
                                 contentAlignment = Alignment.BottomStart
                             ) {
@@ -298,7 +306,14 @@ internal fun GamesHubScreen(
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 TextButton(onClick = {
-                                    if (saved.contains(item.first)) saved.remove(item.first) else saved.add(item.first)
+                                    if (saved.contains(item.first)) {
+                                        saved.remove(item.first)
+                                        savedUrls.remove(item.first)
+                                        gamePrefs.edit().putStringSet("saved_names", saved.toSet()).remove("url_${item.first}").apply()
+                                    } else {
+                                        saved.add(item.first)
+                                        gamePrefs.edit().putStringSet("saved_names", saved.toSet()).apply()
+                                    }
                                 }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(0.dp)) {
                                     Text(if (saved.contains(item.first)) "★" else "☆", fontSize = 19.sp)
                                 }
@@ -315,6 +330,31 @@ internal fun GamesHubScreen(
         }
         Text(if (english) "Catalog artwork is original placeholder artwork. Only HTTPS URLs you provide can be opened; no third-party game assets are bundled." else "رسومات الكتالوج أصلية وتجريبية. يمكن فتح روابط HTTPS التي تضيفها فقط؛ لا توجد أصول ألعاب محمية بحقوق نشر مضمّنة.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+    selectedGame?.let { name ->
+        AlertDialog(
+            onDismissRequest = { selectedGame = null },
+            title = { Text(if (english) "Connect game URL" else "إضافة رابط للعبة: $name") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (english) "This catalog entry is artwork only. Add an HTTPS HTML5 game URL to make it playable." else "هذه بطاقة كتالوج تجريبية. أضف رابط HTTPS للعبة HTML5 لتصبح قابلة للتشغيل.", fontSize = 12.sp)
+                    OutlinedTextField(value = selectedGameUrl, onValueChange = { selectedGameUrl = it.take(500) }, label = { Text("HTTPS URL") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val url = selectedGameUrl.trim()
+                    if (url.startsWith("https://") && url.length < 500) {
+                        if (!saved.contains(name)) saved.add(name)
+                        savedUrls[name] = url
+                        gamePrefs.edit().putStringSet("saved_names", saved.toSet()).putString("url_$name", url).apply()
+                        selectedGame = null
+                        onOpenUrl(url)
+                    }
+                }) { Text(if (english) "Save & play" else "حفظ وتشغيل") }
+            },
+            dismissButton = { TextButton(onClick = { selectedGame = null }) { Text(if (english) "Cancel" else "إلغاء") } }
+        )
+    }
     if (showAdd) {
         AlertDialog(
             onDismissRequest = { showAdd = false },
@@ -330,6 +370,8 @@ internal fun GamesHubScreen(
                     val normalized = gameUrl.trim()
                     if (gameName.isNotBlank() && normalized.startsWith("https://") && normalized.length < 500) {
                         if (!saved.contains(gameName.trim())) saved.add(gameName.trim())
+                        savedUrls[gameName.trim()] = normalized
+                        gamePrefs.edit().putStringSet("saved_names", saved.toSet()).putString("url_${gameName.trim()}", normalized).apply()
                         onOpenUrl(normalized)
                         showAdd = false
                         gameName = ""
