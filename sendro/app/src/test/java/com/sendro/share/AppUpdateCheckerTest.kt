@@ -28,6 +28,17 @@ class AppUpdateCheckerTest {
     }
 
     @Test
+    fun stableReleaseIsNewerThanSameNumberDevelopmentBuild() {
+        assertTrue(AppUpdateChecker.isNewerVersion("0.1.0", "0.1.0-dev"))
+        assertFalse(AppUpdateChecker.isNewerVersion("0.1.0-dev", "0.1.0"))
+    }
+
+    @Test
+    fun buildMetadataDoesNotChangeVersionOrdering() {
+        assertFalse(AppUpdateChecker.isNewerVersion("0.1.148+build.2", "0.1.148+build.1"))
+    }
+
+    @Test
     fun invalidVersionDoesNotTriggerUpdate() {
         assertFalse(AppUpdateChecker.isNewerVersion("sendro-latest", "0.1.147"))
         assertFalse(AppUpdateChecker.isNewerVersion("0.1", "0.1.147"))
