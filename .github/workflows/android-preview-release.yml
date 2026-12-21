@@ -26,6 +26,11 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           run-id: ${{ github.event.workflow_run.id }}
 
+      - name: Remove stale APK from previous preview format
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release delete-asset sendro-latest app-release.apk --yes || true
+
       - name: Publish rolling preview release
         uses: softprops/action-gh-release@v2
         with:
