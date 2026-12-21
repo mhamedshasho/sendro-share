@@ -131,6 +131,10 @@ class MainActivity : ComponentActivity() {
                     val message = intent.getStringExtra(ReceiverForegroundService.EXTRA_STATUS) ?: return
                     receiverServiceStatus = message
                     receiverIsRunning = intent.getBooleanExtra(ReceiverForegroundService.EXTRA_RECEIVER_RUNNING, false)
+                    if (intent.hasExtra(ReceiverForegroundService.EXTRA_PAIRING_TOKEN)) {
+                        activePairingToken = intent.getStringExtra(ReceiverForegroundService.EXTRA_PAIRING_TOKEN)
+                            ?.takeIf { it.isNotBlank() }
+                    }
                 }
                 ReceiverForegroundService.ACTION_PAIRING_TOKEN_UPDATE -> {
                     activePairingToken = intent.getStringExtra(ReceiverForegroundService.EXTRA_PAIRING_TOKEN)
