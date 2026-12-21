@@ -17,10 +17,30 @@ android {
         versionName = providers.gradleProperty("sendroVersionName").orNull ?: "0.1.0-dev"
     }
 
+    signingConfigs {
+        create("release") {
+            val storeFilePath = providers.gradleProperty("SENDRO_KEYSTORE_FILE").orNull
+            val storePasswordValue = providers.gradleProperty("SENDRO_KEYSTORE_PASSWORD").orNull
+            val keyAliasValue = providers.gradleProperty("SENDRO_KEY_ALIAS").orNull
+            val keyPasswordValue = providers.gradleProperty("SENDRO_KEY_PASSWORD").orNull
+            if (!storeFilePath.isNullOrBlank() &&
+                !storePasswordValue.isNullOrBlank() &&
+                !keyAliasValue.isNullOrBlank() &&
+                !keyPasswordValue.isNullOrBlank()
+            ) {
+                storeFile = file(storeFilePath)
+                storePassword = storePasswordValue
+                keyAlias = keyAliasValue
+                keyPassword = keyPasswordValue
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // Uses the standard debug key until the owner configures a private release keystore.
-            signingConfig = signingConfigs.getByName("debug")
+            // A production release must be signed with the owner's persistent upload key.
+            // CI preview builds use debug; the publishing workflow refuses to publish those.
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
         }
     }
