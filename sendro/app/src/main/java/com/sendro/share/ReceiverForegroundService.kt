@@ -356,7 +356,8 @@ class ReceiverForegroundService : Service() {
     private fun sendStatusSnapshot(message: String, running: Boolean = wifiRunning.get() || bluetoothRunning.get()) {
         sendBroadcast(Intent(ACTION_STATUS_UPDATE).setPackage(packageName)
             .putExtra(EXTRA_STATUS, message)
-            .putExtra(EXTRA_RECEIVER_RUNNING, running))
+            .putExtra(EXTRA_RECEIVER_RUNNING, running)
+            .putExtra(EXTRA_PAIRING_TOKEN, activePairingToken ?: ""))
     }
 
     private fun updateNotification(message: String) {
