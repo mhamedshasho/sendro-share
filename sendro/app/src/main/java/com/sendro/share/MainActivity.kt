@@ -249,6 +249,7 @@ class MainActivity : ComponentActivity() {
         } catch (_: SecurityException) {
             false // The in-app update prompt remains available.
         }
+    }
 
     private fun openUpdateDetails(update: AppUpdateInfo) {
         try {
