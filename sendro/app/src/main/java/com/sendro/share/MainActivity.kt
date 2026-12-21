@@ -718,7 +718,11 @@ class MainActivity : ComponentActivity() {
                                 val name = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                                     if (c.moveToFirst()) c.getString(0) else "shared_file"
                                 } ?: "shared_file"
-                                val temp = File(cacheDir, "${System.nanoTime()}-${sanitizeIncomingName(name)}")
+                                val tempDirectory = File(cacheDir, "sendro-selection-${System.nanoTime()}")
+                                if (!tempDirectory.mkdirs() && !tempDirectory.isDirectory) {
+                                    throw IOException("Could not prepare temporary selection storage")
+                                }
+                                val temp = File(tempDirectory, sanitizeIncomingName(name))
                                 staged += temp
                                 try {
                                     contentResolver.openInputStream(uri)?.use { input ->
@@ -726,13 +730,14 @@ class MainActivity : ComponentActivity() {
                                     } ?: throw IOException("Cannot read selected file")
                                 } catch (e: Exception) {
                                     temp.delete()
+                                    temp.parentFile?.delete()
                                     throw e
                                 }
                                 temp
                             }
                         } catch (e: Exception) {
                             // Do not leave partial cache copies behind when one item in a batch fails.
-                            staged.forEach { it.delete() }
+                            staged.forEach { file -> file.delete(); file.parentFile?.delete() }
                             throw e
                         }
                     }
@@ -933,7 +938,10 @@ class MainActivity : ComponentActivity() {
                                             withContext(Dispatchers.IO) {
                                                 try {
                                                     val cacheRoot = cacheDir.canonicalPath + File.separator
-                                                    if (file.canonicalPath.startsWith(cacheRoot)) file.delete()
+                                                    if (file.canonicalPath.startsWith(cacheRoot)) {
+                                                        file.delete()
+                                                        file.parentFile?.takeIf { it.name.startsWith("sendro-selection-") }?.delete()
+                                                    }
                                                 } catch (_: Exception) { }
                                             }
                                         }
@@ -949,7 +957,10 @@ class MainActivity : ComponentActivity() {
                                         withContext(Dispatchers.IO) {
                                             temporaryFiles.forEach { file ->
                                                 try {
-                                                    if (file.canonicalPath.startsWith(cacheRoot)) file.delete()
+                                                    if (file.canonicalPath.startsWith(cacheRoot)) {
+                                                    file.delete()
+                                                    file.parentFile?.takeIf { it.name.startsWith("sendro-selection-") }?.delete()
+                                                }
                                                 } catch (_: Exception) { }
                                             }
                                         }
