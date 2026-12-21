@@ -79,7 +79,7 @@ jobs:
 
       - name: Upload signed release APK
         if: ${{ env.SENDRO_KEYSTORE_BASE64 != '' && env.SENDRO_KEYSTORE_PASSWORD != '' && env.SENDRO_KEY_ALIAS != '' && env.SENDRO_KEY_PASSWORD != '' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: SENDRO-Android-SIGNED-RELEASE
           path: sendro/app/build/outputs/apk/release/app-release.apk
@@ -88,7 +88,7 @@ jobs:
 
       - name: Upload debug preview APK
         if: ${{ env.SENDRO_KEYSTORE_BASE64 == '' || env.SENDRO_KEYSTORE_PASSWORD == '' || env.SENDRO_KEY_ALIAS == '' || env.SENDRO_KEY_PASSWORD == '' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: SENDRO-Android-DEBUG-PREVIEW
           path: sendro/app/build/outputs/apk/debug/app-debug.apk
