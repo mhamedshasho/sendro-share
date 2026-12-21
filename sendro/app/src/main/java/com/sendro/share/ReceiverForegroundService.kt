@@ -40,6 +40,8 @@ class ReceiverForegroundService : Service() {
     @Volatile private var nsdRegistration: NsdManager.RegistrationListener? = null
     private val bluetoothRunning = AtomicBoolean(false)
     private val approvalSequence = AtomicLong(0)
+    private val pairingTokenVault = PairingTokenVault()
+    @Volatile private var activePairingToken: String? = null
     private val fileStore by lazy { IncomingFileStore(applicationContext) }
     private val history by lazy { TransferHistoryRepository(applicationContext) }
     private val handler by lazy {
@@ -63,6 +65,10 @@ class ReceiverForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        intent?.getStringExtra(EXTRA_PAIRING_TOKEN)?.let { token ->
+            if (pairingTokenVault.install(token)) activePairingToken = token
+            else publishStatus("رمز الاقتران غير صالح؛ أعد تشغيل الاستقبال")
+        }
         when (intent?.action) {
             ACTION_STOP -> { stopReceiver(); return START_NOT_STICKY }
             ACTION_QUERY_STATUS -> {
@@ -111,8 +117,34 @@ class ReceiverForegroundService : Service() {
                         client.soTimeout = 75_000
                         DataInputStream(BufferedInputStream(client.getInputStream())).use { input ->
                             DataOutputStream(client.getOutputStream()).use { output ->
-                                val savedName = handler.receive(input, output)
-                                publishStatus("تم استقبال الملف: $savedName")
+                                val tokenText = activePairingToken ?: throw IOException("امسح رمز QR الآمن من جهاز الاستقبال أولاً")
+                                val tokenBytes = try {
+                                    java.util.Base64.getUrlDecoder().decode(tokenText)
+                                } catch (e: Exception) {
+                                    throw IOException("بيانات الاقتران غير صالحة", e)
+                                }
+                                val session = try {
+                                    AuthenticatedSessionCrypto.serverHandshake(
+                                        input, output, tokenBytes, pairingTokenVault::consumeBytes
+                                    )
+                                } finally {
+                                    tokenBytes.fill(0)
+                                }
+                                rotatePairingToken()
+                                try {
+                                    val secureInput = DataInputStream(
+                                        AuthenticatedFrameInputStream(input, session.key, 0)
+                                    )
+                                    val secureOutput = DataOutputStream(
+                                        AuthenticatedFrameOutputStream(output, session.key, 1)
+                                    )
+                                    while (!stopping.get()) {
+                                        val savedName = handler.receiveNext(secureInput, secureOutput) ?: break
+                                        publishStatus("تم استقبال الملف: $savedName")
+                                    }
+                                } finally {
+                                    session.key.fill(0)
+                                }
                             }
                         }
                     } catch (e: Exception) {
@@ -137,6 +169,13 @@ class ReceiverForegroundService : Service() {
                 if (!bluetoothRunning.get()) stopSelf()
             }
         }, "SENDRO-WiFi-Receiver").start()
+    }
+
+    private fun rotatePairingToken() {
+        val token = pairingTokenVault.issue()
+        activePairingToken = token
+        sendBroadcast(Intent(ACTION_PAIRING_TOKEN_UPDATE).setPackage(packageName)
+            .putExtra(EXTRA_PAIRING_TOKEN, token))
     }
 
     private fun registerWifiService(port: Int) {
@@ -359,12 +398,14 @@ class ReceiverForegroundService : Service() {
         const val ACTION_REJECT = "com.sendro.share.REJECT_INCOMING"
         const val ACTION_STATUS_UPDATE = "com.sendro.share.RECEIVER_STATUS_UPDATE"
         const val ACTION_INCOMING_REQUEST = "com.sendro.share.INCOMING_REQUEST"
+        const val ACTION_PAIRING_TOKEN_UPDATE = "com.sendro.share.PAIRING_TOKEN_UPDATE"
         const val ACTION_QUERY_STATUS = "com.sendro.share.QUERY_RECEIVER_STATUS"
         const val EXTRA_STATUS = "status"
         const val EXTRA_RECEIVER_RUNNING = "receiver_running"
         const val EXTRA_REQUEST_ID = "approval_request_id"
         const val EXTRA_REQUEST_NAME = "approval_request_name"
         const val EXTRA_REQUEST_SIZE = "approval_request_size"
+        const val EXTRA_PAIRING_TOKEN = "pairing_token"
         private const val CHANNEL_ID = "sendro_receiver_service"
         private const val REQUEST_CHANNEL_ID = "sendro_incoming_requests"
         private const val NOTIFICATION_ID = 4201
