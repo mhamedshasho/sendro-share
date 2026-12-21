@@ -33,7 +33,7 @@ Every published APK is currently a testing build signed with the debug key. It i
 - Wi-Fi transfers: both devices must be reachable on the same local network. Some guest networks and access points isolate clients and prevent direct transfers.
 - Bluetooth transfers: Bluetooth must be available and the devices must be paired in Android settings.
 - The receiver starts a foreground service from SENDRO and can move the app UI to the background while listening. Each incoming file still requires an explicit Accept or Reject action in the notification; approval times out and rejects by default.
-- Notification permission is required for actionable background approval on Android 13 and newer. If notifications are disabled, SENDRO asks the user to enable them before starting the receiver.
+- The receiver can start even when notification permission is denied. When SENDRO is open, incoming requests are shown as an in-app approval dialog. To approve requests while SENDRO is in the background on Android 13 and newer, allow notifications so the actionable approval notification can be shown; otherwise keep SENDRO open to respond.
 - Android 15 applies a system time budget to `dataSync` foreground services (up to six hours in a 24-hour period). SENDRO stops its receiver cleanly when the OS signals that limit; this is not an unlimited always-on service.
 - Background listener behavior, notification actions, device-specific battery restrictions, and Wi-Fi/Bluetooth reliability still require real-device testing.
 
