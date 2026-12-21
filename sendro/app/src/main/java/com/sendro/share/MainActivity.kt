@@ -826,6 +826,7 @@ class MainActivity : ComponentActivity() {
                     if (activeTab == "home") {
                         SendroHomeDashboard(
                             profileName = profileName,
+                            english = englishUi,
                             historyCount = transferHistory.size,
                             onSend = { activeTab = "send" },
                             onReceive = { activeTab = "receive" },
