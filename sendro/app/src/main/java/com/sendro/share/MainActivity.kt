@@ -53,6 +53,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.lifecycleScope
 import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -89,6 +90,8 @@ private const val WIFI_PORT = 43821
 private const val SERVICE_NAME = "SENDRO"
 private const val NOTIFICATION_CHANNEL_ID = "sendro_transfers"
 private const val NOTIFICATION_ID = 4101
+private const val UPDATE_NOTIFICATION_CHANNEL_ID = "sendro_updates"
+private const val UPDATE_NOTIFICATION_ID = 4102
 private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 
 private data class IncomingTransferRequest(
@@ -156,6 +159,79 @@ class MainActivity : ComponentActivity() {
     private var incomingRequest by mutableStateOf<IncomingTransferRequest?>(null)
     private var transferHistory by mutableStateOf<List<TransferHistoryEntry>>(emptyList())
     private var showClearHistoryDialog by mutableStateOf(false)
+    private var availableUpdate by mutableStateOf<AppUpdateInfo?>(null)
+    private val updateCheckInProgress = AtomicBoolean(false)
+
+    private fun checkForUpdatesIfDue() {
+        if (!updateCheckInProgress.compareAndSet(false, true)) return
+        lifecycleScope.launch {
+            val prefs = getSharedPreferences("sendro_updates", MODE_PRIVATE)
+            val now = System.currentTimeMillis()
+            val sixHours = 6L * 60L * 60L * 1000L
+            try {
+                val cachedTag = prefs.getString("latest_tag", null)
+                val cachedVersion = prefs.getString("latest_version", null)
+                val cachedName = prefs.getString("latest_name", null)
+                val cachedUrl = prefs.getString("latest_url", null)
+                if (now - prefs.getLong("last_check", 0L) < sixHours) {
+                    if (cachedTag != null && cachedVersion != null && cachedUrl != null &&
+                        AppUpdateChecker.isNewerVersion(cachedVersion, BuildConfig.VERSION_NAME)) {
+                        availableUpdate = AppUpdateInfo(cachedTag, cachedVersion, cachedName ?: "SENDRO $cachedVersion", cachedUrl)
+                    }
+                    return@launch
+                }
+                prefs.edit().putLong("last_check", now).apply()
+                val update = withContext(Dispatchers.IO) { AppUpdateChecker.fetchLatestRelease() }
+                if (update == null) return@launch
+                prefs.edit()
+                    .putString("latest_tag", update.tag)
+                    .putString("latest_version", update.version)
+                    .putString("latest_name", update.releaseName)
+                    .putString("latest_url", update.releaseUrl)
+                    .apply()
+                if (AppUpdateChecker.isNewerVersion(update.version, BuildConfig.VERSION_NAME)) {
+                    availableUpdate = update
+                    if (prefs.getString("last_notified_tag", null) != update.tag) {
+                        postUpdateNotification(update)
+                        prefs.edit().putString("last_notified_tag", update.tag).apply()
+                    }
+                } else {
+                    availableUpdate = null
+                }
+            } catch (_: Exception) {
+                // Update checks are best-effort; offline use and file transfers must remain unaffected.
+            } finally {
+                updateCheckInProgress.set(false)
+            }
+        }
+    }
+
+    private fun postUpdateNotification(update: AppUpdateInfo) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val releaseIntent = PendingIntent.getActivity(
+            this, UPDATE_NOTIFICATION_ID,
+            Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(this, UPDATE_NOTIFICATION_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_sendro)
+            .setContentTitle("يتوفر تحديث جديد من SENDRO")
+            .setContentText("الإصدار ${update.version} متاح الآن. افتح تفاصيل الإصدار لمعرفة طريقة التحديث.")
+            .setStyle(NotificationCompat.BigTextStyle().bigText("الإصدار ${update.version} متاح الآن. إذا ثبّت SENDRO من Aptoide، حدّث التطبيق من صفحة SENDRO في Aptoide للحفاظ على توافق توقيع المتجر."))
+            .setContentIntent(releaseIntent)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        try { NotificationManagerCompat.from(this).notify(UPDATE_NOTIFICATION_ID, notification) }
+        catch (_: SecurityException) { /* The in-app update prompt remains available. */ }
+    }
+
+    private fun openUpdateDetails(update: AppUpdateInfo) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)))
+        } catch (_: Exception) { }
+    }
 
     private fun awaitIncomingApproval(name: String, size: Long): Boolean {
         val latch = CountDownLatch(1)
@@ -179,6 +255,7 @@ class MainActivity : ComponentActivity() {
         transferHistory = loadTransferHistory()
         appTheme = getSharedPreferences("sendro_profile", MODE_PRIVATE).getString("theme", "white_red") ?: "white_red"
         setContent { SendroScreen() }
+        checkForUpdatesIfDue()
     }
 
     private val transferHistoryRepository by lazy { TransferHistoryRepository(applicationContext) }
@@ -210,12 +287,19 @@ class MainActivity : ComponentActivity() {
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = getSystemService(NotificationManager::class.java)
             val channel = NotificationChannel(
                 NOTIFICATION_CHANNEL_ID,
                 "إشعارات النقل",
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply { description = "إشعارات إرسال واستقبال الملفات عبر SENDRO" }
-            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+            val updateChannel = NotificationChannel(
+                UPDATE_NOTIFICATION_CHANNEL_ID,
+                "تحديثات SENDRO",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply { description = "تنبيهات عند توفر إصدار جديد من SENDRO" }
+            manager.createNotificationChannel(channel)
+            manager.createNotificationChannel(updateChannel)
         }
     }
 
@@ -1206,6 +1290,29 @@ class MainActivity : ComponentActivity() {
                         confirmButton = { TextButton(onClick = { showAppsDialog = false }) { Text("إغلاق") } }
                     )
                 }
+                availableUpdate?.let { update ->
+                    AlertDialog(
+                        onDismissRequest = { availableUpdate = null },
+                        title = { Text("يتوفر تحديث جديد من SENDRO") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(update.releaseName, color = Forest, fontWeight = FontWeight.Bold)
+                                Text("الإصدار المثبّت: ${BuildConfig.VERSION_NAME}")
+                                Text("الإصدار الجديد: ${update.version}")
+                                Text("إذا ثبّت التطبيق من Aptoide، استخدم صفحة SENDRO في Aptoide للتحديث حتى يبقى توقيع التطبيق متوافقاً.")
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                openUpdateDetails(update)
+                                availableUpdate = null
+                            }) { Text("تفاصيل الإصدار") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { availableUpdate = null }) { Text("لاحقاً") }
+                        }
+                    )
+                }
                 if (showNotificationPrompt) {
                     AlertDialog(
                         onDismissRequest = { showNotificationPrompt = false },
@@ -1285,6 +1392,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshVpnStatus()
+        checkForUpdatesIfDue()
     }
 
     override fun onStart() {
