@@ -238,6 +238,10 @@ class ReceiverForegroundService : Service() {
             .addAction(android.R.drawable.ic_delete, "رفض", reject)
             .build()
         getSystemService(NotificationManager::class.java).notify(REQUEST_NOTIFICATION_ID, request)
+        sendBroadcast(Intent(ACTION_INCOMING_REQUEST).setPackage(packageName)
+            .putExtra(EXTRA_REQUEST_ID, decision.id)
+            .putExtra(EXTRA_REQUEST_NAME, name)
+            .putExtra(EXTRA_REQUEST_SIZE, size))
         val accepted = try { decision.latch.await(60, TimeUnit.SECONDS) && decision.accepted.get() }
             catch (_: InterruptedException) { false }
         synchronized(this) { if (pendingDecision === decision) pendingDecision = null }
@@ -350,10 +354,13 @@ class ReceiverForegroundService : Service() {
         const val ACTION_ACCEPT = "com.sendro.share.ACCEPT_INCOMING"
         const val ACTION_REJECT = "com.sendro.share.REJECT_INCOMING"
         const val ACTION_STATUS_UPDATE = "com.sendro.share.RECEIVER_STATUS_UPDATE"
+        const val ACTION_INCOMING_REQUEST = "com.sendro.share.INCOMING_REQUEST"
         const val ACTION_QUERY_STATUS = "com.sendro.share.QUERY_RECEIVER_STATUS"
         const val EXTRA_STATUS = "status"
         const val EXTRA_RECEIVER_RUNNING = "receiver_running"
-        private const val EXTRA_REQUEST_ID = "approval_request_id"
+        const val EXTRA_REQUEST_ID = "approval_request_id"
+        const val EXTRA_REQUEST_NAME = "approval_request_name"
+        const val EXTRA_REQUEST_SIZE = "approval_request_size"
         private const val CHANNEL_ID = "sendro_receiver_service"
         private const val REQUEST_CHANNEL_ID = "sendro_incoming_requests"
         private const val NOTIFICATION_ID = 4201
