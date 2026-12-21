@@ -24,10 +24,10 @@ jobs:
       run:
         working-directory: sendro
     env:
-      SENDRO_KEYSTORE_BASE64: ${{ env.SENDRO_KEYSTORE_BASE64 }}
-      SENDRO_KEYSTORE_PASSWORD: ${{ env.SENDRO_KEYSTORE_PASSWORD }}
-      SENDRO_KEY_ALIAS: ${{ env.SENDRO_KEY_ALIAS }}
-      SENDRO_KEY_PASSWORD: ${{ env.SENDRO_KEY_PASSWORD }}
+      SENDRO_KEYSTORE_BASE64: ${{ secrets.SENDRO_KEYSTORE_BASE64 }}
+      SENDRO_KEYSTORE_PASSWORD: ${{ secrets.SENDRO_KEYSTORE_PASSWORD }}
+      SENDRO_KEY_ALIAS: ${{ secrets.SENDRO_KEY_ALIAS }}
+      SENDRO_KEY_PASSWORD: ${{ secrets.SENDRO_KEY_PASSWORD }}
 
     steps:
       - name: Check out repository
@@ -58,18 +58,12 @@ jobs:
 
       - name: Decode persistent upload keystore
         if: ${{ env.SENDRO_KEYSTORE_BASE64 != '' }}
-        env:
-          SENDRO_KEYSTORE_BASE64: ${{ env.SENDRO_KEYSTORE_BASE64 }}
         run: |
           echo "$SENDRO_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/sendro-upload.jks"
           test -s "$RUNNER_TEMP/sendro-upload.jks"
 
       - name: Build signed release APK
         if: ${{ env.SENDRO_KEYSTORE_BASE64 != '' && env.SENDRO_KEYSTORE_PASSWORD != '' && env.SENDRO_KEY_ALIAS != '' && env.SENDRO_KEY_PASSWORD != '' }}
-        env:
-          SENDRO_KEYSTORE_PASSWORD: ${{ env.SENDRO_KEYSTORE_PASSWORD }}
-          SENDRO_KEY_ALIAS: ${{ env.SENDRO_KEY_ALIAS }}
-          SENDRO_KEY_PASSWORD: ${{ env.SENDRO_KEY_PASSWORD }}
         run: |
           gradle assembleRelease --no-daemon \
             -PsendroVersionCode=${{ github.run_number }} \
