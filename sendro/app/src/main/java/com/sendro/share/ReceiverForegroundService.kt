@@ -20,6 +20,7 @@ import java.io.DataOutputStream
 import java.io.IOException
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.InetSocketAddress
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -96,7 +97,10 @@ class ReceiverForegroundService : Service() {
         if (!wifiRunning.compareAndSet(false, true)) return
         Thread({
             try {
-                val server = ServerSocket(WIFI_PORT)
+                val server = ServerSocket().apply {
+                    reuseAddress = true
+                    bind(InetSocketAddress(WIFI_PORT))
+                }
                 wifiServer = server
                 registerWifiService(server.localPort)
                 publishStatus("استقبال Wi-Fi يعمل · المنفذ $WIFI_PORT")
