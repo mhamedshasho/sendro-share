@@ -8,8 +8,19 @@ internal data class IncomingTransferHeader(
     val size: Long
 )
 
-internal fun readIncomingTransferHeader(input: DataInputStream): IncomingTransferHeader {
-    val nameLength = input.readInt()
+internal fun readIncomingTransferHeader(input: DataInputStream): IncomingTransferHeader =
+    readIncomingTransferHeaderOrEof(input) ?: throw java.io.EOFException("No transfer header")
+
+/** Returns null only for clean end-of-stream between complete file records. */
+internal fun readIncomingTransferHeaderOrEof(input: DataInputStream): IncomingTransferHeader? {
+    val first = input.read()
+    if (first < 0) return null
+    val lengthTail = ByteArray(3)
+    input.readFully(lengthTail)
+    val nameLength = (first shl 24) or
+        ((lengthTail[0].toInt() and 0xff) shl 16) or
+        ((lengthTail[1].toInt() and 0xff) shl 8) or
+        (lengthTail[2].toInt() and 0xff)
     if (nameLength !in 1..512) throw IOException("Invalid file name length")
 
     val nameBytes = ByteArray(nameLength)
