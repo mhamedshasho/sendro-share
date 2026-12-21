@@ -27,7 +27,7 @@ Every published APK is currently a testing build signed with the debug key. It i
 - Keep a local history of the latest 30 successful transfers.
 - Show local transfer notifications. SENDRO does not send promotional notifications.
 - Check the project's published GitHub releases when the app opens (at most once every six hours) and through a WorkManager background check scheduled about every 12 hours when a network is available. Android may defer background work to preserve battery.
-- Compare semantic version numbers and notify users once per new release. If notification permission is unavailable, a new version is still shown in-app when SENDRO is opened. Update checks require an internet connection and do not block file sharing.
+- Compare semantic version numbers against stable, non-draft GitHub releases and notify users once per new production release. Preview builds are ignored. If notification permission is unavailable, a new version is still shown in-app when SENDRO is opened. Update checks require an internet connection and do not block file sharing.
 - Open the release notes page for update details. Users who installed SENDRO from Aptoide should install updates through the SENDRO Aptoide listing so the store's app-signing and update flow remains consistent.
 
 ## Requirements
