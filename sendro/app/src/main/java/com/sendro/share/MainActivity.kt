@@ -123,6 +123,7 @@ class MainActivity : ComponentActivity() {
     }
     private var receiverServiceStatus by mutableStateOf("")
     private var receiverIsRunning by mutableStateOf(false)
+    private var activePairingToken by mutableStateOf<String?>(null)
     private val receiverStatusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: android.content.Context?, intent: Intent?) {
             when (intent?.action) {
@@ -130,6 +131,9 @@ class MainActivity : ComponentActivity() {
                     val message = intent.getStringExtra(ReceiverForegroundService.EXTRA_STATUS) ?: return
                     receiverServiceStatus = message
                     receiverIsRunning = intent.getBooleanExtra(ReceiverForegroundService.EXTRA_RECEIVER_RUNNING, false)
+                }
+                ReceiverForegroundService.ACTION_PAIRING_TOKEN_UPDATE -> {
+                    activePairingToken = intent.getStringExtra(ReceiverForegroundService.EXTRA_PAIRING_TOKEN)
                 }
                 ReceiverForegroundService.ACTION_INCOMING_REQUEST -> {
                     val requestId = intent.getLongExtra(ReceiverForegroundService.EXTRA_REQUEST_ID, -1L)
@@ -523,9 +527,15 @@ class MainActivity : ComponentActivity() {
     private fun startReceiverService(action: String, onStatus: (String) -> Unit) {
         try {
             val intent = Intent(this, ReceiverForegroundService::class.java).setAction(action)
+            if (action == ReceiverForegroundService.ACTION_START_WIFI) {
+                val token = PairingTokenVault().issue()
+                activePairingToken = token
+                intent.putExtra(ReceiverForegroundService.EXTRA_PAIRING_TOKEN, token)
+            }
             ContextCompat.startForegroundService(this, intent)
             onStatus("تم تشغيل خدمة الاستقبال في الخلفية")
         } catch (e: Exception) {
+            activePairingToken = null
             onStatus("تعذر تشغيل خدمة الاستقبال: ${e.localizedMessage ?: "خطأ"}")
         }
     }
@@ -546,6 +556,7 @@ class MainActivity : ComponentActivity() {
         try {
             startService(Intent(this, ReceiverForegroundService::class.java)
                 .setAction(ReceiverForegroundService.ACTION_STOP))
+            activePairingToken = null
             onStatus("تم طلب إيقاف خدمة الاستقبال")
         } catch (e: Exception) {
             onStatus("تعذر إيقاف الخدمة: ${e.localizedMessage ?: "خطأ"}")
@@ -659,8 +670,8 @@ class MainActivity : ComponentActivity() {
         var activeTab by remember { mutableStateOf("home") }
         var status by remember { mutableStateOf("جاهز للمشاركة") }
         val receiveAddress = remember(networkRevision) { localIp() }
-        val receiveQr = remember(receiveAddress, receiverIsRunning) {
-            if (receiverIsRunning) createPairingQr(receiveAddress) else null
+        val receiveQr = remember(receiveAddress, receiverIsRunning, activePairingToken) {
+            if (receiverIsRunning && activePairingToken != null) createPairingQr(receiveAddress, activePairingToken!!) else null
         }
         val profilePrefs = remember { getSharedPreferences("sendro_profile", MODE_PRIVATE) }
         var profileName by remember { mutableStateOf(profilePrefs.getString("name", Build.MODEL ?: "جهازي") ?: "جهازي") }
@@ -673,6 +684,7 @@ class MainActivity : ComponentActivity() {
         var isTransferring by remember { mutableStateOf(false) }
         var transferSpeedText by remember { mutableStateOf("") }
         var ip by remember { mutableStateOf("") }
+        var scannedPairingToken by remember { mutableStateOf<String?>(null) }
         var showManualAddress by remember { mutableStateOf(false) }
         var selectedFiles by remember { mutableStateOf<List<File>>(emptyList()) }
         var paired by remember { mutableStateOf<List<BluetoothDevice>>(emptyList()) }
@@ -976,12 +988,13 @@ class MainActivity : ComponentActivity() {
                         OutlinedButton(onClick = {
                             GmsBarcodeScanning.getClient(this@MainActivity).startScan()
                                 .addOnSuccessListener { barcode ->
-                                    val host = SendroQrAddress.parse(barcode.rawValue.orEmpty())
-                                    if (host != null) {
-                                        ip = host
+                                    val pairing = SendroQrAddress.parseSecure(barcode.rawValue.orEmpty())
+                                    if (pairing != null) {
+                                        ip = pairing.host
+                                        scannedPairingToken = pairing.token
                                         showManualAddress = true
-                                        status = "تمت قراءة عنوان SENDRO المحلي. اختر الجهاز أو ابدأ الإرسال."
-                                    } else status = "رمز SENDRO غير صالح أو لا يشير إلى عنوان شبكة محلية"
+                                        status = "تم التحقق من رمز اقتران SENDRO. يمكنك اختيار الملفات والإرسال."
+                                    } else status = "رمز QR غير صالح أو قديم. امسح رمز SENDRO الآمن من جهاز الاستقبال."
                                 }
                                 .addOnFailureListener { status = "تعذّر مسح الرمز. استخدم البحث التلقائي عن الأجهزة." }
                         }, modifier = Modifier.fillMaxWidth()) { Text("مسح QR للاتصال بجهاز") }
@@ -1051,7 +1064,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         Button(
-                            enabled = selectedFiles.isNotEmpty() && ip.isNotBlank() && !isTransferring,
+                            enabled = selectedFiles.isNotEmpty() && ip.isNotBlank() && scannedPairingToken != null && !isTransferring,
                             onClick = {
                             val files = selectedFiles
                             if (files.isEmpty() || ip.isBlank()) status = "اختر الملفات وحدد جهاز الاستقبال أولاً"
@@ -1061,26 +1074,50 @@ class MainActivity : ComponentActivity() {
                                 transferSpeedText = ""
                                 transferCancellationRequested = false
                                 try {
-                                    files.forEachIndexed { index, file ->
-                                        if (transferCancellationRequested) throw IOException("Transfer cancelled")
-                                        status = "جارٍ إرسال الملف ${index + 1} من ${files.size}: ${file.name}"
-                                        withContext(Dispatchers.IO) {
-                                            val socket = Socket()
-                                            activeWifiSocket = socket
-                                            try {
-                                                socket.use {
-                                                    it.connect(java.net.InetSocketAddress(ip.trim(), WIFI_PORT), 8000)
-                                                    it.soTimeout = 65_000
-                                                    writeFile(file, DataOutputStream(BufferedOutputStream(it.getOutputStream())), DataInputStream(BufferedInputStream(it.getInputStream()))) { sent, total, speed ->
-                                                        runOnUiThread {
-                                                            transferProgress = (index.toFloat() + if (total > 0) sent.toFloat() / total else 1f) / files.size
-                                                            transferSpeedText = android.text.format.Formatter.formatFileSize(this@MainActivity, speed) + "/s"
-                                                        }
-                                                    }
-                                                    recordTransfer("إرسال", file.name, file.length())
+                                    withContext(Dispatchers.IO) {
+                                        val socket = Socket()
+                                        activeWifiSocket = socket
+                                        try {
+                                            socket.use {
+                                                it.connect(java.net.InetSocketAddress(ip.trim(), WIFI_PORT), 8000)
+                                                it.soTimeout = 65_000
+                                                val rawOutput = DataOutputStream(BufferedOutputStream(it.getOutputStream()))
+                                                val rawInput = DataInputStream(BufferedInputStream(it.getInputStream()))
+                                                val tokenBytes = try {
+                                                    java.util.Base64.getUrlDecoder().decode(scannedPairingToken
+                                                        ?: throw IOException("امسح رمز QR الآمن قبل الإرسال"))
+                                                } catch (e: Exception) {
+                                                    throw IOException("بيانات الاقتران غير صالحة؛ امسح الرمز مجدداً", e)
                                                 }
-                                            } finally { activeWifiSocket = null }
-                                        }
+                                                val session = try {
+                                                    AuthenticatedSessionCrypto.clientHandshake(rawInput, rawOutput, tokenBytes)
+                                                } finally {
+                                                    tokenBytes.fill(0)
+                                                }
+                                                try {
+                                                    val secureOutput = DataOutputStream(
+                                                        AuthenticatedFrameOutputStream(rawOutput, session.key, 0)
+                                                    )
+                                                    val secureInput = DataInputStream(
+                                                        AuthenticatedFrameInputStream(rawInput, session.key, 1)
+                                                    )
+                                                    files.forEachIndexed { index, file ->
+                                                        if (transferCancellationRequested) throw IOException("Transfer cancelled")
+                                                        runOnUiThread { status = "جارٍ إرسال الملف ${index + 1} من ${files.size}: ${file.name}" }
+                                                        writeFile(file, secureOutput, secureInput) { sent, total, speed ->
+                                                            runOnUiThread {
+                                                                transferProgress = (index.toFloat() + if (total > 0) sent.toFloat() / total else 1f) / files.size
+                                                                transferSpeedText = android.text.format.Formatter.formatFileSize(this@MainActivity, speed) + "/s"
+                                                            }
+                                                        }
+                                                        recordTransfer("إرسال", file.name, file.length())
+                                                    }
+                                                    secureOutput.flush()
+                                                } finally {
+                                                    session.key.fill(0)
+                                                }
+                                            }
+                                        } finally { activeWifiSocket = null }
                                     }
                                     transferProgress = 1f
                                     status = "تم إرسال ${files.size} ملف بنجاح"
@@ -1400,9 +1437,9 @@ class MainActivity : ComponentActivity() {
         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(20.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
     }
 
-    private fun createPairingQr(host: String): Bitmap? {
+    private fun createPairingQr(host: String, token: String): Bitmap? {
         return try {
-            val payload = "sendro://connect?host=$host&port=$WIFI_PORT"
+            val payload = "sendro://connect?host=$host&port=$WIFI_PORT&token=$token"
             val matrix = MultiFormatWriter().encode(payload, BarcodeFormat.QR_CODE, 480, 480)
             Bitmap.createBitmap(480, 480, Bitmap.Config.RGB_565).also { bitmap ->
                 for (x in 0 until 480) for (y in 0 until 480) {
@@ -1441,6 +1478,7 @@ class MainActivity : ComponentActivity() {
                 IntentFilter().apply {
                     addAction(ReceiverForegroundService.ACTION_STATUS_UPDATE)
                     addAction(ReceiverForegroundService.ACTION_INCOMING_REQUEST)
+                    addAction(ReceiverForegroundService.ACTION_PAIRING_TOKEN_UPDATE)
                 },
                 ContextCompat.RECEIVER_NOT_EXPORTED
             )
