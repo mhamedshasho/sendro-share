@@ -100,20 +100,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v0.1.${{ github.run_number }}
-          name: SENDRO v0.1.${{ github.run_number }} — Android
-          prerelease: true
-          make_latest: false
-          files: sendro/app/build/outputs/apk/release/app-release.apk
-          body_path: RELEASE_NOTES.md
-
-      - name: Update rolling latest release
-        if: ${{ env.SENDRO_KEYSTORE_BASE64 != '' && env.SENDRO_KEYSTORE_PASSWORD != '' && env.SENDRO_KEY_ALIAS != '' && env.SENDRO_KEY_PASSWORD != '' }}
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: sendro-latest
-          name: SENDRO Latest Android Build
-          prerelease: true
-          make_latest: false
-          overwrite_files: true
+          name: SENDRO v0.1.${{ github.run_number }} — Stable Android Release
+          prerelease: false
+          make_latest: true
           files: sendro/app/build/outputs/apk/release/app-release.apk
           body_path: RELEASE_NOTES.md
