@@ -805,7 +805,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        CompositionLocalProvider(LocalLayoutDirection provides if (englishUi) LayoutDirection.Ltr else LayoutDirection.Rtl) {
+        CompositionLocalProvider(LocalLayoutDirection provides (if (englishUi) LayoutDirection.Ltr else LayoutDirection.Rtl)) {
         MaterialTheme(colorScheme = lightColorScheme(primary = Forest, secondary = Green, background = Canvas, surface = Color.White)) {
             Surface(modifier = Modifier.fillMaxSize(), color = Canvas) {
                 Column(Modifier.fillMaxSize()) {
