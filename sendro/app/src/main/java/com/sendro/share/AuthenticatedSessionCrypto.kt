@@ -112,9 +112,16 @@ internal object AuthenticatedSessionCrypto {
         require(key.size == 32)
         require(expectedSequence >= 0)
         require(direction == 0 || direction == 1)
-        val length = try { input.readInt() } catch (e: IOException) {
-            throw IOException("Missing secure frame", e)
+        val first = input.read()
+        if (first < 0) throw IOException("Missing secure frame")
+        val rest = ByteArray(3)
+        try { input.readFully(rest) } catch (e: IOException) {
+            throw IOException("Truncated secure frame length", e)
         }
+        val length = (first shl 24) or
+            ((rest[0].toInt() and 0xff) shl 16) or
+            ((rest[1].toInt() and 0xff) shl 8) or
+            (rest[2].toInt() and 0xff)
         if (length !in 16..(MAX_FRAME_BYTES + 16)) throw IOException("Invalid secure frame length")
         val encrypted = ByteArray(length)
         try { input.readFully(encrypted) } catch (e: IOException) {
