@@ -685,7 +685,6 @@ class MainActivity : ComponentActivity() {
         var selectedFolderUri by remember { mutableStateOf<Uri?>(null) }
         var storageScan by remember { mutableStateOf<StorageScanResult?>(null) }
         var selectedFolderLabel by remember { mutableStateOf<String?>(null) }
-        var gameUrlToOpen by remember { mutableStateOf<String?>(null) }
         LaunchedEffect(receiverServiceStatus) {
             if (receiverServiceStatus.isNotBlank()) status = receiverServiceStatus
         }
@@ -820,7 +819,6 @@ class MainActivity : ComponentActivity() {
                             Text(if (englishUi) "Direct sharing" else "مشاركة مباشرة", color = Ink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                         }
                         Spacer(Modifier.weight(1f))
-                        IconButton(onClick = { activeTab = "games" }) { Text("▦", color = Forest, fontSize = 23.sp) }
                         IconButton(onClick = { editProfileName = profileName; showSettings = true }) { Text("⚙", color = Forest, fontSize = 23.sp) }
                     }
                     if (activeTab == "home") {
@@ -834,8 +832,7 @@ class MainActivity : ComponentActivity() {
                             onDownloads = { activeTab = "downloads" },
                             onMusic = { activeTab = "music" },
                             onVideo = { activeTab = "video" },
-                            onCleaner = { activeTab = "tools" },
-                            onGames = { activeTab = "games" }
+                            onCleaner = { activeTab = "tools" }
                         )
                     }
                     if (activeTab != "home") {
@@ -1237,9 +1234,6 @@ class MainActivity : ComponentActivity() {
                             }
                         )
                     }
-                    if (activeTab == "games") {
-                        GamesHubScreen(english = englishUi, onOpenUrl = { gameUrlToOpen = it })
-                    }
                     if (activeTab == "account") {
                         CardBlock {
                             Text(if (englishUi) "Device account" else "حساب الجهاز", fontWeight = FontWeight.Bold, color = Forest)
@@ -1290,7 +1284,6 @@ class MainActivity : ComponentActivity() {
                 SendroBottomNavigation(
                     selected = when (activeTab) {
                         "downloads", "music", "video" -> "downloads"
-                        "games" -> "games"
                         "tools" -> "tools"
                         "account" -> "account"
                         else -> "home"
@@ -1405,9 +1398,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        }
-        gameUrlToOpen?.let { url ->
-            GameWebViewDialog(url = url, onDismiss = { gameUrlToOpen = null })
         }
         if (showSettings) {
             AlertDialog(
