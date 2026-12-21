@@ -40,6 +40,10 @@ Every published APK is currently a testing build signed with the debug key. It i
 - Android 15 applies a system time budget to `dataSync` foreground services (up to six hours in a 24-hour period). SENDRO stops its receiver cleanly when the OS signals that limit; this is not an unlimited always-on service.
 - Background listener behavior, notification actions, device-specific battery restrictions, and Wi-Fi/Bluetooth reliability still require real-device testing.
 
+## Production release signing
+
+Production APKs must use the same owner-controlled upload key for every store update. Configure the four GitHub Actions secrets documented in [RELEASE_SIGNING.md](RELEASE_SIGNING.md). Without them, the APK workflow produces a debug preview only and does not publish a production release. Never upload a debug preview to Aptoide.
+
 ## Build from source
 
 1. Install Android Studio with Android SDK Platform 35.
