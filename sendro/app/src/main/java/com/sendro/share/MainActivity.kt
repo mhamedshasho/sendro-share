@@ -990,7 +990,7 @@ class MainActivity : ComponentActivity() {
                                         scannedPairingToken = pairing.token
                                         showManualAddress = true
                                         status = "تم التحقق من رمز اقتران SENDRO. يمكنك اختيار الملفات والإرسال."
-                                    } else status = "رمز QR غير صالح أو قديم. امسح رمز SENDRO الآمن من جهاز الاستقبال."
+                                    } else status = "هذا الرمز ليس بصيغة اقتران SENDRO. لا يدعم التطبيق الاتصال المباشر بأجهزة SHAREit؛ امسح رمز SENDRO من جهاز الاستقبال."
                                 }
                                 .addOnFailureListener { status = "تعذّر مسح الرمز. استخدم البحث التلقائي عن الأجهزة." }
                         }, modifier = Modifier.fillMaxWidth()) { Text("مسح QR للاتصال بجهاز") }
