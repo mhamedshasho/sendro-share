@@ -49,17 +49,38 @@ internal class PairingTokenVault(
         return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(secret)
     }
 
+    /** Installs a QR-issued token in the receiver service's own vault. */
+    @Synchronized
+    fun install(token: String): Boolean {
+        val supplied = try {
+            java.util.Base64.getUrlDecoder().decode(token)
+        } catch (_: IllegalArgumentException) {
+            return false
+        }
+        if (supplied.size != TOKEN_BYTES) return false
+        clear()
+        activeSecret = supplied.copyOf()
+        expiresAtMillis = nowMillis() + lifetimeMillis
+        return true
+    }
+
     /** Accepts a token once, only before expiry. Invalid attempts do not consume it. */
     @Synchronized
     fun consume(candidate: String): Boolean {
-        val expected = activeSecret ?: return false
-        if (nowMillis() >= expiresAtMillis) {
-            clear()
-            return false
-        }
         val supplied = try {
             java.util.Base64.getUrlDecoder().decode(candidate)
         } catch (_: IllegalArgumentException) {
+            return false
+        }
+        return consumeBytes(supplied)
+    }
+
+    /** Constant-time proof-of-possession check used by the transport handshake. */
+    @Synchronized
+    fun consumeBytes(supplied: ByteArray): Boolean {
+        val expected = activeSecret ?: return false
+        if (nowMillis() >= expiresAtMillis) {
+            clear()
             return false
         }
         if (supplied.size != TOKEN_BYTES || !java.security.MessageDigest.isEqual(expected, supplied)) {
