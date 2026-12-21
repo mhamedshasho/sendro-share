@@ -53,6 +53,7 @@ internal class PairingTokenVault(
     /** Issues a new 256-bit, URL-safe token and invalidates any previous token. */
     @Synchronized
     fun issue(): String {
+        clear()
         val secret = ByteArray(TOKEN_BYTES)
         secureRandom.nextBytes(secret)
         activeSecret = secret
