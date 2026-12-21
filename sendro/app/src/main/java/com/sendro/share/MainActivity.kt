@@ -117,9 +117,26 @@ class MainActivity : ComponentActivity() {
     private var receiverIsRunning by mutableStateOf(false)
     private val receiverStatusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: android.content.Context?, intent: Intent?) {
-            val message = intent?.getStringExtra(ReceiverForegroundService.EXTRA_STATUS) ?: return
-            receiverServiceStatus = message
-            receiverIsRunning = intent.getBooleanExtra(ReceiverForegroundService.EXTRA_RECEIVER_RUNNING, false)
+            when (intent?.action) {
+                ReceiverForegroundService.ACTION_STATUS_UPDATE -> {
+                    val message = intent.getStringExtra(ReceiverForegroundService.EXTRA_STATUS) ?: return
+                    receiverServiceStatus = message
+                    receiverIsRunning = intent.getBooleanExtra(ReceiverForegroundService.EXTRA_RECEIVER_RUNNING, false)
+                }
+                ReceiverForegroundService.ACTION_INCOMING_REQUEST -> {
+                    val requestId = intent.getLongExtra(ReceiverForegroundService.EXTRA_REQUEST_ID, -1L)
+                    val requestName = intent.getStringExtra(ReceiverForegroundService.EXTRA_REQUEST_NAME) ?: return
+                    val requestSize = intent.getLongExtra(ReceiverForegroundService.EXTRA_REQUEST_SIZE, -1L)
+                    if (requestId < 0L || requestSize < 0L) return
+                    incomingRequest = IncomingTransferRequest(requestName, requestSize) { accepted ->
+                        val action = if (accepted) ReceiverForegroundService.ACTION_ACCEPT else ReceiverForegroundService.ACTION_REJECT
+                        startService(Intent(this@MainActivity, ReceiverForegroundService::class.java)
+                            .setAction(action)
+                            .putExtra(ReceiverForegroundService.EXTRA_REQUEST_ID, requestId))
+                        incomingRequest = null
+                    }
+                }
+            }
         }
     }
     private var receiverStatusRegistered = false
@@ -1238,7 +1255,10 @@ class MainActivity : ComponentActivity() {
             ContextCompat.registerReceiver(
                 this,
                 receiverStatusReceiver,
-                IntentFilter(ReceiverForegroundService.ACTION_STATUS_UPDATE),
+                IntentFilter().apply {
+                    addAction(ReceiverForegroundService.ACTION_STATUS_UPDATE)
+                    addAction(ReceiverForegroundService.ACTION_INCOMING_REQUEST)
+                },
                 ContextCompat.RECEIVER_NOT_EXPORTED
             )
             receiverStatusRegistered = true
