@@ -112,3 +112,12 @@ Follow [REAL_DEVICE_TEST_PLAN.md](REAL_DEVICE_TEST_PLAN.md) before treating a bu
 ## License
 
 No license has been declared yet. Until a license is added, the repository should not be assumed to grant permission to redistribute or reuse the source.
+
+
+## QR interoperability boundary
+
+SENDRO's scanner accepts only the authenticated SENDRO pairing URI:
+
+`sendro://connect?host=<private-ip>&port=43821&token=<one-time-token>`
+
+A QR scanner being able to decode a SHAREit QR image does **not** make SENDRO compatible with SHAREit's discovery, authentication, or transfer protocol. SHAREit QR payloads and wire-protocol interoperability are not implemented or verified in this project. The app must report unsupported QR formats rather than treating an extracted IP address as an authenticated SENDRO peer.
