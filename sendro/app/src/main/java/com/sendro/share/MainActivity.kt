@@ -666,35 +666,80 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     if (activeTab == "home") {
-                        Column(Modifier.fillMaxWidth().background(Forest, RoundedCornerShape(22.dp)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Text("شارك ملفاتك بسهولة", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                            Text("إرسال واستقبال مباشر بين الأجهزة، دون حساب سحابي.", color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
+                        Column(
+                            Modifier.fillMaxWidth().background(Forest, RoundedCornerShape(26.dp)).padding(22.dp),
+                            verticalArrangement = Arrangement.spacedBy(9.dp)
+                        ) {
+                            Text("SENDRO · مشاركة مباشرة", color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                            Text("انقل ملفاتك في ثوانٍ", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
+                            Text("صورك وفيديوهاتك وملفاتك — مباشرة بين الأجهزة، بلا حسابات أو إعلانات.", color = Color.White.copy(alpha = 0.88f), fontSize = 13.sp)
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(onClick = { activeTab = "send" }, modifier = Modifier.fillMaxWidth().height(62.dp), shape = RoundedCornerShape(17.dp)) {
-                                Text("➤   إرسال الملفات", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Button(
+                                onClick = { activeTab = "send" },
+                                modifier = Modifier.weight(1f).height(150.dp),
+                                shape = RoundedCornerShape(22.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Forest)
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("↑", fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                                    Text("إرسال", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+                                    Text("اختر الملفات", fontSize = 11.sp)
+                                }
                             }
-                            Button(onClick = { activeTab = "receive" }, modifier = Modifier.fillMaxWidth().height(62.dp), shape = RoundedCornerShape(17.dp)) {
-                                Text("↓   استقبال الملفات", fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                            }
-                            OutlinedButton(onClick = { activeTab = "history" }, modifier = Modifier.fillMaxWidth().height(58.dp), shape = RoundedCornerShape(17.dp)) {
-                                Text("▤   الملفات المرسلة والمستلمة", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Button(
+                                onClick = { activeTab = "receive" },
+                                modifier = Modifier.weight(1f).height(150.dp),
+                                shape = RoundedCornerShape(22.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF20232A), contentColor = Color.White)
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("↓", fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                                    Text("استقبال", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+                                    Text("اكتشف الأجهزة", fontSize = 11.sp)
+                                }
                             }
                         }
-                        Text("اسم هذا الجهاز: $profileName", color = Ink, fontSize = 12.sp)
+                        OutlinedButton(
+                            onClick = { activeTab = "history" },
+                            modifier = Modifier.fillMaxWidth().height(58.dp),
+                            shape = RoundedCornerShape(17.dp)
+                        ) {
+                            Text("الملفات المرسلة والمستلمة  ·  ${transferHistory.size}", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Text("هذا الجهاز: $profileName  ·  بدون إعلانات", color = Color.Gray, fontSize = 12.sp)
+                        CardBlock {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("آخر عمليات النقل", color = Forest, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                TextButton(onClick = { activeTab = "history" }) { Text("عرض الكل", color = Green, fontSize = 11.sp) }
+                            }
+                            if (transferHistory.isEmpty()) {
+                                Text("ستظهر هنا الملفات التي ترسلها أو تستقبلها.", color = Color.Gray, fontSize = 12.sp)
+                            } else {
+                                transferHistory.take(3).forEach { entry ->
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(if (entry.direction.contains("إرسال")) "↑" else "↓", color = Green, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                        Column(Modifier.weight(1f)) {
+                                            Text(entry.name, color = Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                            Text(entry.direction, color = Color.Gray, fontSize = 10.sp)
+                                        }
+                                        Text(android.text.format.Formatter.formatFileSize(this@MainActivity, entry.sizeBytes), color = Color.Gray, fontSize = 10.sp)
+                                    }
+                                }
+                            }
+                        }
                     }
                     if (activeTab != "home") {
                         TextButton(onClick = { activeTab = "home" }, modifier = Modifier.fillMaxWidth()) {
                             Text("← القائمة الرئيسية", color = Forest, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    if (activeTab == "home") {
-                        CardBlock {
-                            Text("كيف تستخدم SENDRO؟", color = Forest, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                            Text("1. اختر إرسال أو استقبال.", color = Ink, fontSize = 13.sp)
-                            Text("2. اختر الملفات أو الجهاز القريب.", color = Ink, fontSize = 13.sp)
-                            Text("3. وافق على الاستقبال في الجهاز الآخر.", color = Ink, fontSize = 13.sp)
-                            Text("لا تحتاج إلى حساب أو إنترنت خارجي.", color = Green, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                     if (vpnActive && (activeTab == "send" || activeTab == "receive")) {
