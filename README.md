@@ -14,7 +14,9 @@ Every published APK is currently a testing build signed with the debug key. It i
 
 ## Current Android features
 
-- Send multiple files over local Wi-Fi using a direct TCP connection.
+- Send multiple files over local Wi-Fi using one authenticated session and a direct TCP connection.
+- Pair Wi-Fi sessions by scanning a QR code containing a short-lived, one-use 256-bit pairing token.
+- Encrypt Wi-Fi session frames with AES-256-GCM and authenticate the pairing handshake with HMAC-SHA256 proofs.
 - Send files over Bluetooth Classic RFCOMM between devices paired in Android settings.
 - Discover SENDRO peers on the same local network using Android NSD/mDNS.
 - Enter a receiver's IP address manually when discovery is unavailable.
@@ -34,7 +36,7 @@ Every published APK is currently a testing build signed with the debug key. It i
 
 - Android 10 (API 29) or newer.
 - Wi-Fi transfers: both devices must be reachable on the same local network. Some guest networks and access points isolate clients and prevent direct transfers.
-- Bluetooth transfers: Bluetooth must be available and the devices must be paired in Android settings.
+- Bluetooth transfers: Bluetooth must be available and the devices must be paired in Android settings. Bluetooth still uses the legacy unencrypted transport; use Wi-Fi QR pairing for the current authenticated-encryption path.
 - The receiver starts a foreground service from SENDRO and can move the app UI to the background while listening. Each incoming file still requires an explicit Accept or Reject action in the notification; approval times out and rejects by default.
 - The receiver can start even when notification permission is denied. When SENDRO is open, incoming requests are shown as an in-app approval dialog. To approve requests while SENDRO is in the background on Android 13 and newer, allow notifications so the actionable approval notification can be shown; otherwise keep SENDRO open to respond.
 - Android 15 applies a system time budget to `dataSync` foreground services (up to six hours in a 24-hour period). SENDRO stops its receiver cleanly when the OS signals that limit; this is not an unlimited always-on service.
@@ -88,11 +90,11 @@ Follow [REAL_DEVICE_TEST_PLAN.md](REAL_DEVICE_TEST_PLAN.md) before treating a bu
 
 ## Important security and reliability limitations
 
-- **Transfers are not end-to-end encrypted.**
-- **Peers are not cryptographically authenticated.** Approval is a user consent step, not proof of sender identity.
-- A short-lived, one-time pairing-token vault exists in the codebase with unit tests, but it is not yet integrated into the live Wi-Fi/Bluetooth transfer handshake. Do not treat QR scanning as authenticated pairing.
-- SHA-256 currently detects accidental corruption; by itself it does not prevent a malicious peer from replacing both the content and its digest.
-- Do not use SENDRO to transfer sensitive or confidential material until authenticated encryption and secure peer verification are implemented and reviewed.
+- Wi-Fi transfers now use a short-lived, one-use QR pairing token, an HMAC-SHA256 proof-of-possession handshake, and AES-256-GCM authenticated frames. The session key is derived separately for each connection.
+- This is a newly integrated custom transport protocol and has **not** received an independent cryptographic audit or real-device interoperability testing. Treat it as experimental; do not transfer highly sensitive or confidential material until the protocol is independently reviewed.
+- Bluetooth remains on the legacy transport and is **not end-to-end encrypted or cryptographically authenticated**. Use Wi-Fi QR pairing for the current protected path.
+- SHA-256 still provides an additional whole-file integrity check; authenticated encryption protects individual Wi-Fi transport frames against undetected modification.
+- Incoming-file approval is user consent, not a substitute for peer authentication.
 - A transfer can stop if Android kills the service, the foreground-service time budget expires, the network changes, or Bluetooth disconnects.
 - Transfer resume is not implemented. An interrupted transfer must be started again.
 - Wi-Fi discovery depends on local network multicast support; manual IP entry is available as a fallback.
@@ -100,11 +102,11 @@ Follow [REAL_DEVICE_TEST_PLAN.md](REAL_DEVICE_TEST_PLAN.md) before treating a bu
 
 ## Planned work
 
-- Integrate one-time pairing tokens into the live connection handshake and authenticate the peer.
-- Add reviewed transport encryption with downgrade/replay protections.
+- Complete cryptographic review of the Wi-Fi handshake and encrypted framing; add formal downgrade, replay, expiry, and multi-device interoperability tests.
+- Bring Bluetooth onto the authenticated encrypted protocol or explicitly keep it disabled for sensitive transfers.
 - Harden foreground-service lifecycle handling and validate notification approval behavior across Android versions and manufacturers.
-- Improve recovery and cleanup of temporary files.
-- Add resumable transfers and broader automated protocol tests.
+- Implement durable resumable transfers with verified chunk offsets, restart recovery, and temporary-file cleanup.
+- Add text chat and voice sessions after authenticated peer identity is stable.
 - Build the Windows desktop client after Android is stable.
 
 ## License
