@@ -54,6 +54,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
 import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -162,6 +167,20 @@ class MainActivity : ComponentActivity() {
     private var availableUpdate by mutableStateOf<AppUpdateInfo?>(null)
     private val updateCheckInProgress = AtomicBoolean(false)
 
+    private fun scheduleBackgroundUpdateChecks() {
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+        val request = PeriodicWorkRequestBuilder<AppUpdateWorker>(12, TimeUnit.HOURS)
+            .setConstraints(constraints)
+            .build()
+        WorkManager.getInstance(applicationContext).enqueueUniquePeriodicWork(
+            AppUpdateWorker.WORK_NAME,
+            ExistingPeriodicWorkPolicy.KEEP,
+            request
+        )
+    }
+
     private fun checkForUpdatesIfDue() {
         if (!updateCheckInProgress.compareAndSet(false, true)) return
         lifecycleScope.launch {
@@ -209,6 +228,7 @@ class MainActivity : ComponentActivity() {
     private fun postUpdateNotification(update: AppUpdateInfo): Boolean {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
+        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return false
         val releaseIntent = PendingIntent.getActivity(
             this, UPDATE_NOTIFICATION_ID,
             Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)),
@@ -258,6 +278,7 @@ class MainActivity : ComponentActivity() {
         transferHistory = loadTransferHistory()
         appTheme = getSharedPreferences("sendro_profile", MODE_PRIVATE).getString("theme", "white_red") ?: "white_red"
         setContent { SendroScreen() }
+        scheduleBackgroundUpdateChecks()
         checkForUpdatesIfDue()
     }
 
