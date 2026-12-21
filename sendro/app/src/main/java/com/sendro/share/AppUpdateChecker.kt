@@ -47,7 +47,7 @@ object AppUpdateChecker {
             val candidates = mutableListOf<AppUpdateInfo>()
             for (index in 0 until releases.length()) {
                 val release = releases.optJSONObject(index) ?: continue
-                if (release.optBoolean("draft", true)) continue
+                if (release.optBoolean("draft", true) || release.optBoolean("prerelease", false)) continue
                 val tag = release.optString("tag_name")
                 val version = tag.removePrefix("v")
                 if (parseVersion(version) == null) continue
