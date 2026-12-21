@@ -26,6 +26,8 @@ Every published APK is currently a testing build signed with the debug key. It i
 - Save received files under `Downloads/SENDRO`.
 - Keep a local history of the latest 30 successful transfers.
 - Show local transfer notifications. SENDRO does not send promotional notifications.
+- Check the project's published GitHub releases on launch and then every six hours, compare semantic version numbers, and notify users once per new release. If notification permission is unavailable, the update is still shown in-app. Update checks require an internet connection and do not block file sharing.
+- Open the release notes page for update details. Users who installed SENDRO from Aptoide should install updates through the SENDRO Aptoide listing so the store's app-signing and update flow remains consistent.
 
 ## Requirements
 
