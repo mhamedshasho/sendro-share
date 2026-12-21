@@ -1209,15 +1209,15 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                         }
-                        Text("شغّل الاستقبال على هذا الهاتف، ثم استخدم العنوان أدناه على الجهاز المرسل.", color = Color.Gray, fontSize = 12.sp)
+                        Text("شغّل الاستقبال على هذا الهاتف، ثم امسح رمز QR الآمن من جهاز الإرسال.", color = Color.Gray, fontSize = 12.sp)
                         Text("استقبال عبر Wi-Fi", fontWeight = FontWeight.Bold, color = Ink)
                         Text("${localIp()}:$WIFI_PORT", color = Forest, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         receiveQr?.let { qr ->
                             Image(bitmap = qr.asImageBitmap(), contentDescription = "رمز اتصال SENDRO", modifier = Modifier.fillMaxWidth().height(220.dp), contentScale = ContentScale.Fit)
                         }
                         Text(
-                            if (receiverIsRunning) "الاستقبال نشط. امسح الرمز من جهاز الإرسال لإدخال عنوان هذا الهاتف تلقائياً."
-                            else "شغّل الاستقبال أولاً. الرمز يعرض عنوان الشبكة فقط ولا يثبت هوية الجهاز.",
+                            if (receiverIsRunning) "الرمز يحتوي بيانات اقتران مؤقتة لمرة واحدة. امسحه من جهاز الإرسال."
+                            else "شغّل الاستقبال أولاً لإنشاء رمز اقتران آمن.",
                             color = if (receiverIsRunning) Green else Color.Gray,
                             fontSize = 12.sp
                         )
