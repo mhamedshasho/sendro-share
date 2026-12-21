@@ -14,8 +14,12 @@ internal class IncomingTransferHandler(
     private val saveIncoming: (String, Long, DataInputStream) -> String,
     private val recordTransfer: (String, String, Long) -> Unit
 ) {
-    fun receive(input: DataInputStream, output: DataOutputStream): String {
-        val header = readIncomingTransferHeader(input)
+    fun receive(input: DataInputStream, output: DataOutputStream): String =
+        receiveNext(input, output) ?: throw java.io.EOFException("No transfer record")
+
+    /** Receives one file record; null means the authenticated peer cleanly ended the batch. */
+    fun receiveNext(input: DataInputStream, output: DataOutputStream): String? {
+        val header = readIncomingTransferHeaderOrEof(input) ?: return null
         if (!hasEnoughStorage(header.size)) {
             output.writeByte(REJECT_INSUFFICIENT_STORAGE)
             output.flush()
