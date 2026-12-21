@@ -84,7 +84,7 @@ internal class AuthenticatedFrameInputStream(
         check(!closed) { "Secure stream is closed" }
         if (offset < 0 || length < 0 || offset > buffer.size - length) throw IndexOutOfBoundsException()
         if (length == 0) return 0
-        if (cursor >= currentFrame.size) {
+        while (cursor >= currentFrame.size) {
             currentFrame = try {
                 AuthenticatedSessionCrypto.readFrame(input, key, sequence, direction)
             } catch (failure: IOException) {
@@ -94,7 +94,7 @@ internal class AuthenticatedFrameInputStream(
             if (sequence == Long.MAX_VALUE) throw IOException("Secure frame sequence exhausted")
             sequence++
             cursor = 0
-            if (currentFrame.isEmpty()) return read(buffer, offset, length)
+            // Empty authenticated records carry no stream bytes; skip them iteratively.
         }
         val count = minOf(length, currentFrame.size - cursor)
         currentFrame.copyInto(buffer, offset, cursor, cursor + count)
