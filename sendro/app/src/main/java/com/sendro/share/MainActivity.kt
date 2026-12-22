@@ -86,7 +86,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 private var appTheme by mutableStateOf("white_red")
-private val Forest: Color get() = when (appTheme) { "black_red" -> Color(0xFF171719); "blue_white" -> Color(0xFF1557A6); else -> Color(0xFFD62828) }
+private val Forest: Color get() = when (appTheme) { "black_red" -> Color(0xFFF5F5F5); "blue_white" -> Color(0xFF1557A6); else -> Color(0xFFD62828) }
 private val Green: Color get() = when (appTheme) { "black_red" -> Color(0xFFE04444); "blue_white" -> Color(0xFF2878D0); else -> Color(0xFFE04444) }
 private val Gold: Color get() = when (appTheme) { "black_red" -> Color(0xFFFF7777); "blue_white" -> Color(0xFF76B7FF); else -> Color(0xFFB51F2B) }
 private val Canvas: Color get() = when (appTheme) { "black_red" -> Color(0xFF101012); "blue_white" -> Color(0xFFF0F6FF); else -> Color(0xFFFFF5F5) }
@@ -798,21 +798,43 @@ class MainActivity : ComponentActivity() {
                 } else {
                     discoverNearby { peers -> runOnUiThread { nearbyPeers = peers } }
                 }
-            } else if (activeTab == "receive" && !receiverIsRunning) {
-                // Receiving must not depend on optional notification permission.
-                startWifiReceiver { message -> status = message }
             }
         }
 
         CompositionLocalProvider(LocalLayoutDirection provides (if (englishUi) LayoutDirection.Ltr else LayoutDirection.Rtl)) {
-        MaterialTheme(colorScheme = lightColorScheme(primary = Forest, secondary = Green, background = Canvas, surface = Color.White)) {
+        val colorScheme = if (appTheme == "black_red") {
+            darkColorScheme(
+                primary = Green,
+                onPrimary = Color.White,
+                secondary = Gold,
+                background = Canvas,
+                onBackground = Ink,
+                surface = Color(0xFF1D1D20),
+                onSurface = Ink,
+                onSurfaceVariant = Color(0xFFB8B8BE),
+                primaryContainer = Color(0xFF3A2023),
+                onPrimaryContainer = Color(0xFFFFDADA)
+            )
+        } else {
+            lightColorScheme(
+                primary = Forest,
+                secondary = Green,
+                background = Canvas,
+                surface = Color.White,
+                onSurface = Ink,
+                onSurfaceVariant = Color(0xFF626A73)
+            )
+        }
+        MaterialTheme(colorScheme = colorScheme) {
             Surface(modifier = Modifier.fillMaxSize(), color = Canvas) {
                 Column(Modifier.fillMaxSize()) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(42.dp).background(Forest, RoundedCornerShape(15.dp)), contentAlignment = Alignment.Center) {
-                            Text("S", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
-                        }
+                        Image(
+                            painter = androidx.compose.ui.res.painterResource(R.drawable.ic_sendro),
+                            contentDescription = "SENDRO",
+                            modifier = Modifier.size(42.dp)
+                        )
                         Spacer(Modifier.width(10.dp))
                         Column {
                             Text("SENDRO", fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, color = Forest, letterSpacing = 1.2.sp)
@@ -863,6 +885,41 @@ class MainActivity : ComponentActivity() {
                     if (activeTab == "send") {
                     Text("إرسال ملفات", color = Green, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     CardBlock {
+                        Text(if (englishUi) "Start with secure pairing" else "ابدأ بالاقتران الآمن", color = Forest, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (scannedPairingToken != null) {
+                                if (englishUi) "SENDRO pairing verified. Choose files and start sending."
+                                else "تم التحقق من رمز SENDRO. اختر الملفات ثم ابدأ الإرسال."
+                            } else if (englishUi) {
+                                "On the receiving phone, start Wi-Fi receiving and scan its QR code. Device discovery or entering an IP finds the address only; it does not replace pairing."
+                            } else {
+                                "على الهاتف المستقبِل شغّل استقبال Wi-Fi، ثم امسح رمز QR الظاهر عليه. البحث عن الأجهزة أو إدخال IP يحددان العنوان فقط ولا يغنيان عن الاقتران."
+                            },
+                            color = Ink,
+                            fontSize = 12.sp
+                        )
+                        OutlinedButton(onClick = {
+                            GmsBarcodeScanning.getClient(this@MainActivity).startScan()
+                                .addOnSuccessListener { barcode ->
+                                    val pairing = SendroQrAddress.parseSecure(barcode.rawValue.orEmpty())
+                                    if (pairing != null) {
+                                        ip = pairing.host
+                                        scannedPairingToken = pairing.token
+                                        showManualAddress = true
+                                        status = "تم التحقق من رمز اقتران SENDRO. يمكنك اختيار الملفات والإرسال."
+                                    } else status = "هذا الرمز ليس بصيغة اقتران SENDRO. امسح رمز SENDRO من جهاز الاستقبال."
+                                }
+                                .addOnFailureListener { status = "تعذّر مسح الرمز. يمكنك المحاولة مجدداً أو البحث عن الجهاز ثم مسح رمزه." }
+                        }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) {
+                            Text(if (scannedPairingToken == null) {
+                                if (englishUi) "Scan secure QR code" else "مسح رمز QR الآمن"
+                            } else if (englishUi) "Scan a new QR code" else "إعادة مسح رمز QR")
+                        }
+                        if (scannedPairingToken != null) {
+                            Text((if (englishUi) "Paired device: " else "الجهاز المقترن: ") + ip, color = Green, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    CardBlock {
                         Text("اختر حسب نوع المحتوى", color = Forest, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             FilterChip(selected = false, onClick = { picker.launch(arrayOf("image/*")) }, label = { Text("صور", fontSize = 11.sp) })
@@ -876,7 +933,10 @@ class MainActivity : ComponentActivity() {
                         Button(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(15.dp)) { Text(if (selectedFiles.isEmpty()) "استعراض الملفات" else "إضافة ملفات أخرى") }
                         if (selectedFiles.isNotEmpty()) {
                             Row(
-                                modifier = Modifier.fillMaxWidth().background(Color(0xFFEAF2ED), RoundedCornerShape(14.dp)).padding(12.dp),
+                                modifier = Modifier.fillMaxWidth().background(
+                                    if (appTheme == "black_red") Color(0xFF26352E) else Color(0xFFEAF2ED),
+                                    RoundedCornerShape(14.dp)
+                                ).padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
@@ -944,19 +1004,6 @@ class MainActivity : ComponentActivity() {
                         }, modifier = Modifier.fillMaxWidth()) { Text("مشاركة تطبيق مثبت (APK)") }
 
                         OutlinedButton(onClick = { folderPicker.launch(null) }, modifier = Modifier.fillMaxWidth()) { Text("إضافة مجلد كامل") }
-                        OutlinedButton(onClick = {
-                            GmsBarcodeScanning.getClient(this@MainActivity).startScan()
-                                .addOnSuccessListener { barcode ->
-                                    val pairing = SendroQrAddress.parseSecure(barcode.rawValue.orEmpty())
-                                    if (pairing != null) {
-                                        ip = pairing.host
-                                        scannedPairingToken = pairing.token
-                                        showManualAddress = true
-                                        status = "تم التحقق من رمز اقتران SENDRO. يمكنك اختيار الملفات والإرسال."
-                                    } else status = "هذا الرمز ليس بصيغة اقتران SENDRO. لا يدعم التطبيق الاتصال المباشر بأجهزة SHAREit؛ امسح رمز SENDRO من جهاز الاستقبال."
-                                }
-                                .addOnFailureListener { status = "تعذّر مسح الرمز. استخدم البحث التلقائي عن الأجهزة." }
-                        }, modifier = Modifier.fillMaxWidth()) { Text("مسح QR للاتصال بجهاز") }
                         TextButton(onClick = { showManualAddress = !showManualAddress }, modifier = Modifier.fillMaxWidth()) {
                             Text(if (showManualAddress) "إخفاء إدخال العنوان اليدوي" else "لم يظهر الجهاز؟ إدخال العنوان يدوياً", color = Green)
                         }
@@ -1079,12 +1126,13 @@ class MainActivity : ComponentActivity() {
                                         } finally { activeWifiSocket = null }
                                     }
                                     transferProgress = 1f
-                                    status = "تم إرسال ${files.size} ملف بنجاح"
+                                    status = "تم إرسال ${files.size} ملف بنجاح. امسح رمز QR الجديد لإرسال ملفات أخرى."
                                     notifyForStatus(status)
                                 } catch (e: Exception) {
                                     status = "تعذّر الإرسال أو تم إلغاؤه: ${e.localizedMessage ?: "انقطع الاتصال"}"
                                 } finally {
                                     isTransferring = false
+                                    scannedPairingToken = null
                                     transferSpeedText = ""
                                     cancelActiveTransfer()
                                 }
@@ -1156,7 +1204,9 @@ class MainActivity : ComponentActivity() {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                             Text("استقبال الملفات", fontWeight = FontWeight.Bold, color = Ink)
                             Surface(
-                                color = if (receiverIsRunning) Color(0xFFE4F3EA) else Color(0xFFF0F2F0),
+                                color = if (appTheme == "black_red") {
+                                    if (receiverIsRunning) Color(0xFF26352E) else Color(0xFF29292D)
+                                } else if (receiverIsRunning) Color(0xFFE4F3EA) else Color(0xFFF0F2F0),
                                 shape = RoundedCornerShape(50)
                             ) {
                                 Text(
@@ -1168,7 +1218,12 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                         }
-                        Text("شغّل الاستقبال على هذا الهاتف، ثم امسح رمز QR الآمن من جهاز الإرسال.", color = Color.Gray, fontSize = 12.sp)
+                        Text(
+                            if (englishUi) "Choose a receiving method to start the service. Wi-Fi is recommended; opening this page does not start receiving automatically."
+                            else "اختر طريقة الاستقبال لبدء الخدمة. يوصى بـ Wi-Fi؛ لا يبدأ الاستقبال تلقائياً عند فتح الصفحة.",
+                            color = Color.Gray,
+                            fontSize = 12.sp
+                        )
                         Text("استقبال عبر Wi-Fi", fontWeight = FontWeight.Bold, color = Ink)
                         Text("${localIp()}:$WIFI_PORT", color = Forest, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         receiveQr?.let { qr ->
@@ -1192,8 +1247,7 @@ class MainActivity : ComponentActivity() {
                             shape = RoundedCornerShape(14.dp)
                         ) { Text(if (receiverIsRunning) "الاستقبال يعمل" else "تشغيل استقبال Wi-Fi") }
                         OutlinedButton(onClick = {
-                            if (!hasNotificationPermission()) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            else if (!hasBluetoothConnect()) permissions.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT))
+                            if (!hasBluetoothConnect()) permissions.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT))
                             else startBluetoothReceiver { message -> runOnUiThread { status = message; notifyForStatus(message) } }
                         }, enabled = !receiverIsRunning, modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(14.dp)) { Text("تشغيل استقبال Bluetooth") }
                         OutlinedButton(
@@ -1205,7 +1259,7 @@ class MainActivity : ComponentActivity() {
                     }
                     }
                     if (activeTab != "home") {
-                    Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(16.dp)).padding(14.dp)) {
+                    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp)).padding(14.dp)) {
                         Text("تقدم النقل", color = Green, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                         LinearProgressIndicator(progress = { transferProgress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                         if (transferSpeedText.isNotBlank()) Text("السرعة: $transferSpeedText", color = Ink, fontSize = 12.sp)

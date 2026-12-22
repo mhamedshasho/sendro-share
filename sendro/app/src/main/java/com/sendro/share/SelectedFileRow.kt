@@ -40,8 +40,9 @@ internal fun SelectedFileRow(
     onRemove: () -> Unit
 ) {
     val context = LocalContext.current
-    val preview by produceState<FilePreviewData?>(initialValue = null, file.absolutePath, file.lastModified()) {
-        value = withContext(Dispatchers.IO) { loadFilePreview(context, file) }
+    var preview by remember(file.absolutePath, file.lastModified()) { mutableStateOf<FilePreviewData?>(null) }
+    LaunchedEffect(context, file.absolutePath, file.lastModified()) {
+        preview = withContext(Dispatchers.IO) { loadFilePreview(context, file) }
     }
     val data = preview
     Row(
