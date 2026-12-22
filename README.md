@@ -15,7 +15,9 @@ Every published APK is currently a testing build signed with the debug key. It i
 ## Current Android features
 
 - Send multiple files over local Wi-Fi using one authenticated session and a direct TCP connection.
+- Explicitly start Wi-Fi or Bluetooth receiving; opening the receive screen does not start a listener unexpectedly.
 - Pair Wi-Fi sessions by scanning a QR code containing a short-lived, one-use 256-bit pairing token.
+- Require a fresh QR scan for each Wi-Fi session; device discovery and manual IP entry identify an address but do not authenticate a peer.
 - Encrypt Wi-Fi session frames with AES-256-GCM and authenticate the pairing handshake with HMAC-SHA256 proofs.
 - Send files over Bluetooth Classic RFCOMM between devices paired in Android settings.
 - Discover SENDRO peers on the same local network using Android NSD/mDNS.

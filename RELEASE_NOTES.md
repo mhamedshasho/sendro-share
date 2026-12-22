@@ -16,6 +16,13 @@
 - Three appearance themes, device profile name, and update checks.
 - No account, cloud service, advertising, analytics SDK, or promotional notifications.
 
+## Latest preview refinements
+
+- The receive screen no longer starts Wi-Fi listening automatically; choose Wi-Fi or Bluetooth explicitly.
+- The send screen explains why a secure SENDRO QR scan is required, and clears the one-use pairing token after each Wi-Fi attempt.
+- The launcher icon, splash screen, and in-app header now share the SENDRO red-and-white send-mark identity.
+- The black-and-red appearance uses a dark surface palette with corrected text and status-chip contrast.
+
 ## File selection and preview notes
 
 The selection list now identifies file categories and extensions, shows file sizes, and loads bounded image/video thumbnails. Audio and video duration metadata is displayed when available. APK previews attempt to read the embedded application label and icon. A missing or unreadable thumbnail does not prevent transfer.
