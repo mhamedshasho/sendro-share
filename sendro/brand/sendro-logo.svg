@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#123B32"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="SENDRO">
+  <rect width="512" height="512" rx="116" fill="#D62828"/>
   <path d="M92 248 420 92 310 420 246 287Z" fill="#FFFFFF"/>
-  <path d="m246 287 174-195-143 247Z" fill="#C6A96B"/>
+  <path d="m246 287 174-195-143 247Z" fill="#F7B7B7"/>
 </svg>
