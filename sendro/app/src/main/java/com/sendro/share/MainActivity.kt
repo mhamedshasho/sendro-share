@@ -99,6 +99,8 @@ private const val UPDATE_NOTIFICATION_CHANNEL_ID = "sendro_updates"
 private const val UPDATE_NOTIFICATION_ID = 4102
 private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 
+private data class NearbyPeer(val name: String, val host: String, val port: Int)
+
 private data class IncomingTransferRequest(
     val name: String,
     val size: Long,
@@ -167,7 +169,7 @@ class MainActivity : ComponentActivity() {
     private val nsdManager: NsdManager by lazy { getSystemService(NsdManager::class.java) }
     private var nsdRegistration: NsdManager.RegistrationListener? = null
     private var nsdDiscovery: NsdManager.DiscoveryListener? = null
-    private val discoveredPeers = linkedMapOf<String, String>()
+    private val discoveredPeers = linkedMapOf<String, NearbyPeer>()
     private var discoveryGeneration = 0
     private var incomingRequest by mutableStateOf<IncomingTransferRequest?>(null)
     private var transferHistory by mutableStateOf<List<TransferHistoryEntry>>(emptyList())
@@ -475,7 +477,7 @@ class MainActivity : ComponentActivity() {
         catch (_: Exception) { nsdRegistration = null }
     }
 
-    private fun discoverNearby(onUpdate: (List<Pair<String, String>>) -> Unit) {
+    private fun discoverNearby(onUpdate: (List<NearbyPeer>) -> Unit) {
         if (nsdDiscovery != null) return
         discoveredPeers.clear()
         val generation = ++discoveryGeneration
@@ -494,7 +496,7 @@ class MainActivity : ComponentActivity() {
             override fun onServiceLost(serviceInfo: NsdServiceInfo) {
                 if (generation != discoveryGeneration) return
                 discoveredPeers.remove(serviceInfo.serviceName)
-                onUpdate(discoveredPeers.map { it.key to it.value })
+                onUpdate(discoveredPeers.values.toList())
             }
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
                 if (generation != discoveryGeneration) return
@@ -506,8 +508,8 @@ class MainActivity : ComponentActivity() {
                         override fun onServiceResolved(info: NsdServiceInfo) {
                             if (generation != discoveryGeneration) return
                             val host = info.host?.hostAddress ?: return
-                            discoveredPeers[info.serviceName] = host
-                            onUpdate(discoveredPeers.map { it.key to it.value })
+                            discoveredPeers[info.serviceName] = NearbyPeer(info.serviceName, host, info.port)
+                            onUpdate(discoveredPeers.values.toList())
                         }
                     })
                 } catch (_: Exception) { }
@@ -696,7 +698,8 @@ class MainActivity : ComponentActivity() {
         var showManualAddress by remember { mutableStateOf(false) }
         var selectedFiles by remember { mutableStateOf<List<File>>(emptyList()) }
         var paired by remember { mutableStateOf<List<BluetoothDevice>>(emptyList()) }
-        var nearbyPeers by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+        var nearbyPeers by remember { mutableStateOf<List<NearbyPeer>>(emptyList()) }
+        var selectedWifiPort by remember { mutableIntStateOf(WIFI_PORT) }
         var isDiscovering by remember { mutableStateOf(false) }
         var installedApps by remember { mutableStateOf<List<ApplicationInfo>>(emptyList()) }
         var showAppsDialog by remember { mutableStateOf(false) }
@@ -904,6 +907,7 @@ class MainActivity : ComponentActivity() {
                                     val pairing = SendroQrAddress.parseSecure(barcode.rawValue.orEmpty())
                                     if (pairing != null) {
                                         ip = pairing.host
+                                        selectedWifiPort = pairing.port
                                         scannedPairingToken = pairing.token
                                         showManualAddress = true
                                         status = "تم التحقق من رمز اقتران SENDRO. يمكنك اختيار الملفات والإرسال."
@@ -1008,7 +1012,7 @@ class MainActivity : ComponentActivity() {
                             Text(if (showManualAddress) "إخفاء إدخال العنوان اليدوي" else "لم يظهر الجهاز؟ إدخال العنوان يدوياً", color = Green)
                         }
                         if (showManualAddress) {
-                            OutlinedTextField(value = ip, onValueChange = { ip = it }, modifier = Modifier.fillMaxWidth(), label = { Text("عنوان IP لجهاز الاستقبال") }, placeholder = { Text("192.168.1.20") }, singleLine = true, shape = RoundedCornerShape(14.dp))
+                            OutlinedTextField(value = ip, onValueChange = { next -> if (next != ip) scannedPairingToken = null; ip = next; selectedWifiPort = WIFI_PORT }, modifier = Modifier.fillMaxWidth(), label = { Text("عنوان IP لجهاز الاستقبال") }, placeholder = { Text("192.168.1.20") }, singleLine = true, shape = RoundedCornerShape(14.dp))
                         }
                         OutlinedButton(
                             onClick = {
@@ -1058,12 +1062,14 @@ class MainActivity : ComponentActivity() {
                                             Text("📱", fontSize = 19.sp)
                                         }
                                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                            Text(peer.first.removePrefix("SENDRO-"), color = Ink, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                            Text(peer.second, color = Color.Gray, fontSize = 11.sp)
+                                            Text(peer.name.removePrefix("SENDRO-"), color = Ink, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                            Text("${peer.host}:${peer.port}", color = Color.Gray, fontSize = 11.sp)
                                         }
                                         Button(onClick = {
-                                            ip = peer.second
-                                            status = "تم اختيار الجهاز " + peer.first
+                                            ip = peer.host
+                                            selectedWifiPort = peer.port
+                                            scannedPairingToken = null
+                                            status = "تم اختيار الجهاز " + peer.name + " · امسح رمز QR لهذا الجهاز لإكمال الاقتران"
                                         }, shape = RoundedCornerShape(12.dp)) { Text("اختيار") }
                                     }
                                 }
@@ -1085,7 +1091,7 @@ class MainActivity : ComponentActivity() {
                                         activeWifiSocket = socket
                                         try {
                                             socket.use {
-                                                it.connect(java.net.InetSocketAddress(ip.trim(), WIFI_PORT), 8000)
+                                                it.connect(java.net.InetSocketAddress(ip.trim(), selectedWifiPort), 8000)
                                                 it.soTimeout = 65_000
                                                 val rawOutput = DataOutputStream(BufferedOutputStream(it.getOutputStream()))
                                                 val rawInput = DataInputStream(BufferedInputStream(it.getInputStream()))
@@ -1116,6 +1122,7 @@ class MainActivity : ComponentActivity() {
                                                                 transferSpeedText = android.text.format.Formatter.formatFileSize(this@MainActivity, speed) + "/s"
                                                             }
                                                         }
+                                                        runOnUiThread { transferProgress = (index + 1f) / files.size }
                                                         recordTransfer("إرسال", file.name, file.length())
                                                     }
                                                     secureOutput.flush()
@@ -1129,7 +1136,7 @@ class MainActivity : ComponentActivity() {
                                     status = "تم إرسال ${files.size} ملف بنجاح. امسح رمز QR الجديد لإرسال ملفات أخرى."
                                     notifyForStatus(status)
                                 } catch (e: Exception) {
-                                    status = "تعذّر الإرسال أو تم إلغاؤه: ${e.localizedMessage ?: "انقطع الاتصال"}"
+                                    status = if (transferCancellationRequested) "تم إلغاء النقل" else "تعذّر الإرسال: ${e.localizedMessage ?: "انقطع الاتصال"}"
                                 } finally {
                                     isTransferring = false
                                     scannedPairingToken = null
@@ -1174,6 +1181,7 @@ class MainActivity : ComponentActivity() {
                                                                         transferSpeedText = android.text.format.Formatter.formatFileSize(this@MainActivity, speed) + "/s"
                                                                     }
                                                                 }
+                                                                runOnUiThread { transferProgress = (index + 1f) / files.size }
                                                                 recordTransfer("إرسال", file.name, file.length())
                                                             }
                                                         } finally { activeBluetoothSocket = null }
@@ -1183,7 +1191,7 @@ class MainActivity : ComponentActivity() {
                                                 status = "تم الإرسال عبر Bluetooth: ${files.size} ملف"
                                                 notifyForStatus(status)
                                             } catch (e: Exception) {
-                                                status = "تعذّر الإرسال عبر Bluetooth: ${e.localizedMessage ?: "انقطع الاتصال"}"
+                                                status = if (transferCancellationRequested) "تم إلغاء النقل عبر Bluetooth" else "تعذّر الإرسال عبر Bluetooth: ${e.localizedMessage ?: "انقطع الاتصال"}"
                                             } finally {
                                                 isTransferring = false
                                                 transferSpeedText = ""

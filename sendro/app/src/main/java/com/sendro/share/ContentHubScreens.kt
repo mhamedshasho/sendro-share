@@ -78,36 +78,69 @@ internal fun SendroHomeDashboard(
     onVideo: () -> Unit,
     onCleaner: () -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+    val primary = MaterialTheme.colorScheme.primary
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Column(
-            Modifier.fillMaxWidth().background(
-                MaterialTheme.colorScheme.primary,
-                RoundedCornerShape(28.dp)
-            ).padding(22.dp),
+            Modifier.fillMaxWidth()
+                .background(primary, RoundedCornerShape(28.dp))
+                .padding(horizontal = 22.dp, vertical = 23.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(if (english) "Share directly. No clutter." else "مشاركة مباشرة، بلا حدود", color = Color.White.copy(alpha = .76f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            Text(if (english) "Your files, all in one place." else "كل ملفاتك في مكان واحد.", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
-            Text(if (english) "Send, receive and explore your content with ease." else "أرسل واستقبل واستكشف محتواك بسهولة من جهازك.", color = Color.White.copy(alpha = .88f), fontSize = 13.sp)
-            Text((if (english) "Welcome, " else "مرحباً، ") + profileName, color = Color.White.copy(alpha = .76f), fontSize = 11.sp)
+            Surface(color = Color.White.copy(alpha = .16f), shape = RoundedCornerShape(50)) {
+                Text(
+                    if (english) "YOUR NEARBY SHARING SPACE" else "مساحتك للمشاركة القريبة",
+                    color = Color.White,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp,
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                )
+            }
+            Text(
+                if (english) "Move files.\nKeep it simple." else "انقل ملفاتك،\nبكل بساطة.",
+                color = Color.White,
+                fontSize = 29.sp,
+                lineHeight = 34.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+            Text(
+                if (english) "Welcome, $profileName · Direct sharing over your local network" else "أهلاً $profileName · مشاركة مباشرة عبر الشبكة المحلية",
+                color = Color.White.copy(alpha = .86f),
+                fontSize = 12.sp
+            )
         }
 
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            PrimaryCircleAction("↑", if (english) "Send" else "إرسال", onSend)
-            PrimaryCircleAction("↓", if (english) "Receive" else "استلام", onReceive)
-            PrimaryCircleAction("▤", if (english) "Files" else "الملفات", onFiles)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            TransferActionCard(
+                title = if (english) "Send" else "إرسال",
+                subtitle = if (english) "Choose files and a device" else "اختر الملفات والجهاز",
+                symbol = "↑",
+                primary = primary,
+                modifier = Modifier.weight(1f),
+                onClick = onSend
+            )
+            TransferActionCard(
+                title = if (english) "Receive" else "استقبال",
+                subtitle = if (english) "Show your pairing code" else "اعرض رمز الاقتران",
+                symbol = "↓",
+                primary = primary,
+                modifier = Modifier.weight(1f),
+                onClick = onReceive
+            )
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                Text(if (english) "Quick access" else "الوصول السريع", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
-                Text(if (english) "$historyCount transfers" else "$historyCount عملية نقل", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                Text(if (english) "Explore" else "استكشف", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+                TextButton(onClick = onFiles, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text(if (english) "$historyCount transfers" else "$historyCount عملية نقل", color = primary, fontSize = 11.sp)
+                }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                QuickShortcut("⇩", if (english) "Downloads" else "تنزيل", onDownloads, Modifier.weight(1f))
-                QuickShortcut("♫", if (english) "Music" else "الموسيقى", onMusic, Modifier.weight(1f))
+                QuickShortcut("⇩", if (english) "Downloads" else "تنزيلات", onDownloads, Modifier.weight(1f))
+                QuickShortcut("♫", if (english) "Music" else "موسيقى", onMusic, Modifier.weight(1f))
                 QuickShortcut("▶", if (english) "Video" else "فيديو", onVideo, Modifier.weight(1f))
-                QuickShortcut("⌁", if (english) "Cleaner" else "التنظيف", onCleaner, Modifier.weight(1f))
+                QuickShortcut("⌁", if (english) "Tools" else "أدوات", onCleaner, Modifier.weight(1f))
             }
         }
 
@@ -116,45 +149,60 @@ internal fun SendroHomeDashboard(
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
-            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("▤", fontSize = 25.sp, color = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("سجل الملفات", fontWeight = FontWeight.Bold)
-                    Text("راجع عمليات الإرسال والاستلام السابقة", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = RoundedCornerShape(13.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                    Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                        Text("▤", fontSize = 23.sp, color = primary, fontWeight = FontWeight.Bold)
+                    }
                 }
-                Text("›", fontSize = 24.sp, color = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(if (english) "Transfer history" else "سجل النقل", fontWeight = FontWeight.Bold)
+                    Text(if (english) "Review your recent sends and receives" else "راجع عمليات الإرسال والاستقبال الأخيرة", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text("›", fontSize = 24.sp, color = primary)
             }
         }
     }
 }
 
 @Composable
-private fun PrimaryCircleAction(icon: String, title: String, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Surface(
-            modifier = Modifier.size(72.dp).clickable(onClick = onClick),
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primaryContainer
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(icon, fontSize = 29.sp, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
+private fun TransferActionCard(
+    title: String,
+    subtitle: String,
+    symbol: String,
+    primary: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Card(
+        modifier = modifier.heightIn(min = 150.dp).clickable(onClick = onClick),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    Text(symbol, fontSize = 29.sp, color = primary, fontWeight = FontWeight.ExtraBold)
+                }
             }
+            Text(title, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
+            Text(subtitle, fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Text(title, fontSize = 13.sp, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
 private fun QuickShortcut(icon: String, title: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Card(
-        modifier = modifier.height(86.dp).clickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
+        modifier = modifier.heightIn(min = 82.dp).clickable(onClick = onClick),
+        shape = RoundedCornerShape(17.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
-        Column(Modifier.fillMaxSize().padding(7.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Text(icon, fontSize = 23.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-            Text(title, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Column(Modifier.fillMaxSize().padding(horizontal = 5.dp, vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Text(icon, fontSize = 22.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            Text(title, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, color = MaterialTheme.colorScheme.onSurface)
         }
     }
 }
@@ -172,7 +220,7 @@ internal fun SendroBottomNavigation(
             verticalAlignment = Alignment.CenterVertically
         ) {
             BottomItem("home", if (english) "Home" else "الرئيسية", "⌂", selected, onSelect, Modifier.weight(1f))
-            BottomItem("downloads", if (english) "Downloads" else "تنزيل", "⇩", selected, onSelect, Modifier.weight(1f))
+            BottomItem("downloads", if (english) "Downloads" else "تنزيلات", "⇩", selected, onSelect, Modifier.weight(1f))
             BottomItem("tools", if (english) "Tools" else "الأدوات", "⌁", selected, onSelect, Modifier.weight(1f))
             BottomItem("account", if (english) "Account" else "حسابي", "◉", selected, onSelect, Modifier.weight(1f))
         }
@@ -188,7 +236,11 @@ private fun BottomItem(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(modifier.clickable { onSelect(key) }.padding(vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(
+        modifier.clickable { onSelect(key) }.padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
         Text(icon, fontSize = 19.sp, color = if (selected == key) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
         Text(label, fontSize = 9.sp, fontWeight = if (selected == key) FontWeight.Bold else FontWeight.Normal, color = if (selected == key) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
     }
