@@ -28,6 +28,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import android.net.wifi.p2p.WifiP2pDevice
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -63,6 +64,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.BufferedInputStream
@@ -125,6 +127,8 @@ class MainActivity : ComponentActivity() {
     }
     private var receiverServiceStatus by mutableStateOf("")
     private var receiverIsRunning by mutableStateOf(false)
+    private var receiverWifiDirectActive by mutableStateOf(false)
+    private var receiverWifiDirectHost by mutableStateOf("")
     private var activePairingToken by mutableStateOf<String?>(null)
     private val receiverStatusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: android.content.Context?, intent: Intent?) {
@@ -133,6 +137,8 @@ class MainActivity : ComponentActivity() {
                     val message = intent.getStringExtra(ReceiverForegroundService.EXTRA_STATUS) ?: return
                     receiverServiceStatus = message
                     receiverIsRunning = intent.getBooleanExtra(ReceiverForegroundService.EXTRA_RECEIVER_RUNNING, false)
+                    receiverWifiDirectActive = intent.getBooleanExtra(ReceiverForegroundService.EXTRA_WIFI_DIRECT_ACTIVE, false)
+                    receiverWifiDirectHost = intent.getStringExtra(ReceiverForegroundService.EXTRA_WIFI_DIRECT_HOST).orEmpty()
                     if (intent.hasExtra(ReceiverForegroundService.EXTRA_PAIRING_TOKEN)) {
                         activePairingToken = intent.getStringExtra(ReceiverForegroundService.EXTRA_PAIRING_TOKEN)
                             ?.takeIf { it.isNotBlank() }
@@ -167,6 +173,7 @@ class MainActivity : ComponentActivity() {
     private val bluetoothReceiverActive = AtomicBoolean(false)
     private val adapter: BluetoothAdapter? get() = BluetoothAdapter.getDefaultAdapter()
     private val nsdManager: NsdManager by lazy { getSystemService(NsdManager::class.java) }
+    private var wifiDirectController: WifiDirectController? = null
     private var nsdRegistration: NsdManager.RegistrationListener? = null
     private var nsdDiscovery: NsdManager.DiscoveryListener? = null
     private val discoveredPeers = linkedMapOf<String, NearbyPeer>()
@@ -533,7 +540,9 @@ class MainActivity : ComponentActivity() {
     private fun startReceiverService(action: String, onStatus: (String) -> Unit) {
         try {
             val intent = Intent(this, ReceiverForegroundService::class.java).setAction(action)
-            if (action == ReceiverForegroundService.ACTION_START_WIFI) {
+            if (action == ReceiverForegroundService.ACTION_START_WIFI ||
+                action == ReceiverForegroundService.ACTION_START_WIFI_DIRECT
+            ) {
                 val token = PairingTokenVault().issue()
                 activePairingToken = token
                 intent.putExtra(ReceiverForegroundService.EXTRA_PAIRING_TOKEN, token)
@@ -548,6 +557,10 @@ class MainActivity : ComponentActivity() {
 
     private fun startWifiReceiver(onStatus: (String) -> Unit) {
         startReceiverService(ReceiverForegroundService.ACTION_START_WIFI, onStatus)
+    }
+
+    private fun startWifiDirectReceiver(onStatus: (String) -> Unit) {
+        startReceiverService(ReceiverForegroundService.ACTION_START_WIFI_DIRECT, onStatus)
     }
 
     private fun startBluetoothReceiver(onStatus: (String) -> Unit) {
@@ -675,9 +688,9 @@ class MainActivity : ComponentActivity() {
     private fun SendroScreen() {
         var activeTab by remember { mutableStateOf("home") }
         var status by remember { mutableStateOf("جاهز للمشاركة") }
-        val receiveAddress = remember(networkRevision) { localIp() }
-        val receiveQr = remember(receiveAddress, receiverIsRunning, activePairingToken) {
-            if (receiverIsRunning && activePairingToken != null) createPairingQr(receiveAddress, activePairingToken!!) else null
+        val receiveAddress = if (receiverWifiDirectActive) receiverWifiDirectHost else remember(networkRevision) { localIp() }
+        val receiveQr = remember(receiveAddress, receiverIsRunning, receiverWifiDirectActive, activePairingToken) {
+            if (receiverIsRunning && activePairingToken != null && (!receiverWifiDirectActive || receiveAddress.isNotBlank())) createPairingQr(receiveAddress, activePairingToken!!) else null
         }
         val profilePrefs = remember { getSharedPreferences("sendro_profile", MODE_PRIVATE) }
         var profileName by remember { mutableStateOf(profilePrefs.getString("name", Build.MODEL ?: "جهازي") ?: "جهازي") }
@@ -696,6 +709,11 @@ class MainActivity : ComponentActivity() {
         var ip by remember { mutableStateOf("") }
         var scannedPairingToken by remember { mutableStateOf<String?>(null) }
         var showManualAddress by remember { mutableStateOf(false) }
+        var sendTransport by remember { mutableStateOf("direct") }
+        var wifiDirectPeers by remember { mutableStateOf<List<WifiP2pDevice>>(emptyList()) }
+        var wifiDirectConnection by remember { mutableStateOf<WifiDirectConnection?>(null) }
+        var isWifiDirectDiscovering by remember { mutableStateOf(false) }
+        var pendingWifiDirectAction by remember { mutableStateOf("") }
         var selectedFiles by remember { mutableStateOf<List<File>>(emptyList()) }
         var paired by remember { mutableStateOf<List<BluetoothDevice>>(emptyList()) }
         var nearbyPeers by remember { mutableStateOf<List<NearbyPeer>>(emptyList()) }
@@ -790,16 +808,84 @@ class MainActivity : ComponentActivity() {
                 status = "يلزم السماح بالوصول إلى أجهزة Wi-Fi القريبة للبحث"
             }
         }
+        val wifiDirectPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            val action = pendingWifiDirectAction
+            pendingWifiDirectAction = ""
+            if (!granted) {
+                isWifiDirectDiscovering = false
+                status = if (Build.VERSION.SDK_INT >= 33) "Nearby devices permission is needed for Wi-Fi Direct" else "Location permission is needed to discover Wi-Fi Direct devices on this Android version"
+            } else when (action) {
+                "discover" -> { isWifiDirectDiscovering = true; wifiDirectController?.discoverPeers() }
+                "receive" -> startWifiDirectReceiver { message -> runOnUiThread { status = message } }
+            }
+        }
         val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
             if (result.values.all { it }) status = "Bluetooth permission granted" else status = "Bluetooth permission is required for Bluetooth transfers"
         }
-        LaunchedEffect(activeTab) {
-            if (activeTab == "send" && !isDiscovering && nearbyPeers.isEmpty()) {
+        fun performWifiDirectAction(action: String) {
+            val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.NEARBY_WIFI_DEVICES else Manifest.permission.ACCESS_FINE_LOCATION
+            if (ContextCompat.checkSelfPermission(this@MainActivity, permission) == PackageManager.PERMISSION_GRANTED) {
+                when (action) {
+                    "discover" -> {
+                        isWifiDirectDiscovering = true
+                        wifiDirectController?.discoverPeers()
+                    }
+                    "receive" -> startWifiDirectReceiver { message -> runOnUiThread { status = message } }
+                }
+            } else {
+                pendingWifiDirectAction = action
+                wifiDirectPermission.launch(permission)
+            }
+        }
+        LaunchedEffect(activeTab, sendTransport) {
+            if (activeTab == "send" && sendTransport == "direct") {
+                wifiDirectController?.close()
+                wifiDirectController = WifiDirectController(
+                    this@MainActivity,
+                    onPeers = { peers -> wifiDirectPeers = peers; isWifiDirectDiscovering = false },
+                    onConnection = { connection ->
+                        wifiDirectConnection = connection
+                        if (connection == null) {
+                            status = "Wi-Fi Direct is disconnected"
+                        } else if (connection.isGroupOwner) {
+                            status = "Connected, but this phone is the Wi-Fi Direct group owner. Choose the receiving device and reconnect."
+                        } else if (scannedPairingToken != null && connection.groupOwnerHost == ip) {
+                            status = "Wi-Fi Direct connected to the paired receiver"
+                        } else {
+                            scannedPairingToken = null
+                            status = "Connected to Wi-Fi Direct. Scan the receiver's current SENDRO QR code to pair securely."
+                        }
+                    },
+                    onStatus = { message -> status = message }
+                )
+            } else {
+                val previousController = wifiDirectController
+                if (activeTab == "send" && sendTransport == "local") previousController?.removeGroupAndClose()
+                else previousController?.close()
+                wifiDirectController = null
+                wifiDirectConnection = null
+                wifiDirectPeers = emptyList()
+                isWifiDirectDiscovering = false
+            }
+            if (activeTab == "send" && sendTransport == "local" && !isDiscovering && nearbyPeers.isEmpty()) {
                 isDiscovering = true
                 if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.NEARBY_WIFI_DEVICES) != PackageManager.PERMISSION_GRANTED) {
                     nearbyWifiPermission.launch(Manifest.permission.NEARBY_WIFI_DEVICES)
                 } else {
                     discoverNearby { peers -> runOnUiThread { nearbyPeers = peers } }
+                }
+            }
+            if (activeTab != "send" || sendTransport != "local") {
+                stopNearbyDiscovery()
+                isDiscovering = false
+            }
+        }
+        LaunchedEffect(isWifiDirectDiscovering) {
+            if (isWifiDirectDiscovering) {
+                delay(30_000)
+                if (isWifiDirectDiscovering) {
+                    isWifiDirectDiscovering = false
+                    status = if (englishUi) "Search timed out. Try again or use the same-network fallback." else "انتهت مهلة البحث. أعد المحاولة أو استخدم الشبكة الحالية كبديل."
                 }
             }
         }
@@ -887,6 +973,36 @@ class MainActivity : ComponentActivity() {
                     }
                     if (activeTab == "send") {
                     Text("إرسال ملفات", color = Green, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FilterChip(
+                            modifier = Modifier.fillMaxWidth(),
+                            selected = sendTransport == "direct",
+                            onClick = {
+                                if (sendTransport != "direct") {
+                                    sendTransport = "direct"
+                                    scannedPairingToken = null
+                                    ip = ""
+                                    selectedWifiPort = WIFI_PORT
+                                    status = if (englishUi) "Scan the receiver's Wi-Fi Direct QR code to pair." else "امسح رمز Wi-Fi Direct من جهاز الاستقبال للاقتران."
+                                }
+                            },
+                            label = { Text(if (englishUi) "Wi-Fi Direct · preferred" else "Wi-Fi Direct · أساسي") }
+                        )
+                        FilterChip(
+                            modifier = Modifier.fillMaxWidth(),
+                            selected = sendTransport == "local",
+                            onClick = {
+                                if (sendTransport != "local") {
+                                    sendTransport = "local"
+                                    scannedPairingToken = null
+                                    ip = ""
+                                    selectedWifiPort = WIFI_PORT
+                                    status = if (englishUi) "Scan the receiver's same-network fallback QR code to pair." else "امسح رمز بديل الشبكة الحالية من جهاز الاستقبال للاقتران."
+                                }
+                            },
+                            label = { Text(if (englishUi) "Existing Wi-Fi · fallback" else "شبكة Wi-Fi الحالية · بديل") }
+                        )
+                    }
                     CardBlock {
                         Text(if (englishUi) "Start with secure pairing" else "ابدأ بالاقتران الآمن", color = Forest, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         Text(
@@ -921,6 +1037,65 @@ class MainActivity : ComponentActivity() {
                         }
                         if (scannedPairingToken != null) {
                             Text((if (englishUi) "Paired device: " else "الجهاز المقترن: ") + ip, color = Green, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    if (sendTransport == "direct") {
+                        CardBlock {
+                            Text(if (englishUi) "Wi-Fi Direct" else "اتصال Wi-Fi Direct", color = Forest, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                if (englishUi) "Start Wi-Fi Direct receiving on the other phone, scan its SENDRO QR code above, then discover and connect to that phone here. If Direct is unavailable, both phones can use the same-network fallback."
+                                else "شغّل استقبال Wi-Fi Direct على الهاتف الآخر، وامسح رمز SENDRO أعلاه، ثم ابحث عن الهاتف واتصل به هنا. إذا تعذّر Direct استخدما بديل الشبكة الحالية.",
+                                color = Ink,
+                                fontSize = 12.sp
+                            )
+                            Button(
+                                onClick = { performWifiDirectAction("discover") },
+                                enabled = !isWifiDirectDiscovering && !isTransferring,
+                                modifier = Modifier.fillMaxWidth().height(48.dp),
+                                shape = RoundedCornerShape(14.dp)
+                            ) { Text(if (isWifiDirectDiscovering) "Searching…" else if (englishUi) "Find nearby devices" else "البحث عن أجهزة قريبة") }
+                            if (isWifiDirectDiscovering) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                    Text(if (englishUi) "Scanning with Android Wi-Fi Direct…" else "جارٍ البحث باستخدام Wi-Fi Direct…", color = Ink, fontSize = 12.sp)
+                                }
+                            }
+                            if (wifiDirectPeers.isEmpty() && !isWifiDirectDiscovering) {
+                                Text(if (englishUi) "No Direct devices listed yet. Make sure the other phone has Direct receiving active." else "لم تظهر أجهزة بعد. تأكد من تشغيل استقبال Direct على الهاتف الآخر.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                            }
+                            wifiDirectPeers.forEach { device ->
+                                Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = Canvas)) {
+                                    Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(device.deviceName.ifBlank { if (englishUi) "Nearby Android device" else "جهاز Android قريب" }, fontWeight = FontWeight.Bold, color = Ink, fontSize = 13.sp)
+                                            Text(if (englishUi) "Wi-Fi Direct peer" else "جهاز عبر Wi-Fi Direct", color = Color.Gray, fontSize = 10.sp)
+                                        }
+                                        Button(
+                                            enabled = wifiDirectConnection == null && !isTransferring,
+                                            onClick = { wifiDirectController?.connect(device) },
+                                            shape = RoundedCornerShape(12.dp)
+                                        ) { Text(if (englishUi) "Connect" else "اتصال") }
+                                    }
+                                }
+                            }
+                            wifiDirectConnection?.let { connection ->
+                                Text(
+                                    if (connection.isGroupOwner) "هذا الهاتف أصبح مضيف المجموعة؛ أعد الاتصال بالجهاز المستقبِل." else "${if (englishUi) "Direct link ready:" else "اتصال Direct جاهز:"} ${connection.groupOwnerHost}",
+                                    color = if (connection.isGroupOwner) Color(0xFFB45309) else Green,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                OutlinedButton(
+                                    enabled = !isTransferring,
+                                    onClick = {
+                                        wifiDirectController?.removeGroup()
+                                        scannedPairingToken = null
+                                        ip = ""
+                                        status = if (englishUi) "Disconnected. Scan the receiver's current QR before sending again." else "تم قطع اتصال Direct. امسح رمز الجهاز الحالي قبل الإرسال مجدداً."
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text(if (englishUi) "Disconnect Direct link" else "قطع اتصال Direct") }
+                            }
                         }
                     }
                     CardBlock {
@@ -1008,6 +1183,7 @@ class MainActivity : ComponentActivity() {
                         }, modifier = Modifier.fillMaxWidth()) { Text("مشاركة تطبيق مثبت (APK)") }
 
                         OutlinedButton(onClick = { folderPicker.launch(null) }, modifier = Modifier.fillMaxWidth()) { Text("إضافة مجلد كامل") }
+                        if (sendTransport == "local") {
                         TextButton(onClick = { showManualAddress = !showManualAddress }, modifier = Modifier.fillMaxWidth()) {
                             Text(if (showManualAddress) "إخفاء إدخال العنوان اليدوي" else "لم يظهر الجهاز؟ إدخال العنوان يدوياً", color = Green)
                         }
@@ -1075,10 +1251,17 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+                        }
                         Button(
-                            enabled = selectedFiles.isNotEmpty() && ip.isNotBlank() && scannedPairingToken != null && !isTransferring,
+                            enabled = selectedFiles.isNotEmpty() && ip.isNotBlank() && scannedPairingToken != null &&
+                                (sendTransport == "local" || (wifiDirectConnection != null && !wifiDirectConnection!!.isGroupOwner && wifiDirectConnection!!.groupOwnerHost == ip)) && !isTransferring,
                             onClick = {
                             val files = selectedFiles
+                            val sendHost = if (sendTransport == "direct") wifiDirectConnection?.groupOwnerHost.orEmpty() else ip.trim()
+                            val sendPort = selectedWifiPort
+                            val sendToken = scannedPairingToken
+                            val useDirect = sendTransport == "direct"
+                            val directController = wifiDirectController
                             if (files.isEmpty() || ip.isBlank()) status = "اختر الملفات وحدد جهاز الاستقبال أولاً"
                             else scope.launch {
                                 isTransferring = true
@@ -1091,12 +1274,17 @@ class MainActivity : ComponentActivity() {
                                         activeWifiSocket = socket
                                         try {
                                             socket.use {
-                                                it.connect(java.net.InetSocketAddress(ip.trim(), selectedWifiPort), 8000)
+                                                if (useDirect) {
+                                                    (directController ?: throw IOException("Wi-Fi Direct is no longer connected"))
+                                                        .bindSocketToDirectNetwork(it)
+                                                }
+                                                if (transferCancellationRequested) throw IOException("Transfer cancelled")
+                                                it.connect(java.net.InetSocketAddress(sendHost, sendPort), 8000)
                                                 it.soTimeout = 65_000
                                                 val rawOutput = DataOutputStream(BufferedOutputStream(it.getOutputStream()))
                                                 val rawInput = DataInputStream(BufferedInputStream(it.getInputStream()))
                                                 val tokenBytes = try {
-                                                    java.util.Base64.getUrlDecoder().decode(scannedPairingToken
+                                                    java.util.Base64.getUrlDecoder().decode(sendToken
                                                         ?: throw IOException("امسح رمز QR الآمن قبل الإرسال"))
                                                 } catch (e: Exception) {
                                                     throw IOException("بيانات الاقتران غير صالحة؛ امسح الرمز مجدداً", e)
@@ -1232,28 +1420,42 @@ class MainActivity : ComponentActivity() {
                             color = Color.Gray,
                             fontSize = 12.sp
                         )
-                        Text("استقبال عبر Wi-Fi", fontWeight = FontWeight.Bold, color = Ink)
-                        Text("${localIp()}:$WIFI_PORT", color = Forest, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text(if (receiverWifiDirectActive) "استقبال عبر Wi-Fi Direct" else "استقبال عبر Wi-Fi", fontWeight = FontWeight.Bold, color = Ink)
+                        Text(
+                            when {
+                                receiverWifiDirectActive && receiverWifiDirectHost.isNotBlank() -> "$receiverWifiDirectHost:$WIFI_PORT"
+                                receiverWifiDirectActive -> if (englishUi) "Waiting for a Wi-Fi Direct group…" else "بانتظار إنشاء مجموعة Wi-Fi Direct…"
+                                else -> "${localIp()}:$WIFI_PORT"
+                            },
+                            color = Forest, fontSize = 15.sp, fontWeight = FontWeight.Bold
+                        )
                         receiveQr?.let { qr ->
                             Image(bitmap = qr.asImageBitmap(), contentDescription = "رمز اتصال SENDRO", modifier = Modifier.fillMaxWidth().height(220.dp), contentScale = ContentScale.Fit)
                         }
                         Text(
-                            if (receiverIsRunning) "الرمز يحتوي بيانات اقتران مؤقتة لمرة واحدة. امسحه من جهاز الإرسال."
+                            if (receiverWifiDirectActive && receiverWifiDirectHost.isBlank()) if (englishUi) "The secure QR appears when the Direct group is ready." else "سيظهر رمز QR الآمن بعد جاهزية مجموعة Direct."
+                            else if (receiverIsRunning) "الرمز يحتوي بيانات اقتران مؤقتة لمرة واحدة. امسحه من جهاز الإرسال."
                             else "شغّل الاستقبال أولاً لإنشاء رمز اقتران آمن.",
                             color = if (receiverIsRunning) Green else Color.Gray,
                             fontSize = 12.sp
                         )
                         OutlinedButton(onClick = {
-                            val address = "${localIp()}:$WIFI_PORT"
+                            val address = "$receiveAddress:$WIFI_PORT"
                             (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("SENDRO address", address))
                             status = "تم نسخ عنوان الاستقبال"
-                        }, modifier = Modifier.fillMaxWidth().height(44.dp), shape = RoundedCornerShape(14.dp)) { Text("نسخ عنوان الاستقبال") }
+                        }, enabled = receiverIsRunning && (!receiverWifiDirectActive || receiverWifiDirectHost.isNotBlank()), modifier = Modifier.fillMaxWidth().height(44.dp), shape = RoundedCornerShape(14.dp)) { Text("نسخ عنوان الاستقبال") }
                         Button(
+                            onClick = { performWifiDirectAction("receive") },
+                            enabled = !receiverIsRunning,
+                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                            shape = RoundedCornerShape(14.dp)
+                        ) { Text(if (receiverIsRunning && receiverWifiDirectActive) "استقبال Wi-Fi Direct يعمل" else if (englishUi) "Start Wi-Fi Direct receiving" else "تشغيل استقبال Wi-Fi Direct") }
+                        OutlinedButton(
                             onClick = { startWifiReceiver { message -> runOnUiThread { status = message; notifyForStatus(message) } } },
                             enabled = !receiverIsRunning,
                             modifier = Modifier.fillMaxWidth().height(46.dp),
                             shape = RoundedCornerShape(14.dp)
-                        ) { Text(if (receiverIsRunning) "الاستقبال يعمل" else "تشغيل استقبال Wi-Fi") }
+                        ) { Text(if (englishUi) "Same-network Wi-Fi · fallback" else "استقبال عبر شبكة Wi-Fi الحالية · بديل") }
                         OutlinedButton(onClick = {
                             if (!hasBluetoothConnect()) permissions.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT))
                             else startBluetoothReceiver { message -> runOnUiThread { status = message; notifyForStatus(message) } }
@@ -1587,6 +1789,8 @@ class MainActivity : ComponentActivity() {
         try { wifiServer?.close() } catch (_: Exception) {}
         try { bluetoothServer?.close() } catch (_: Exception) {}
         stopNearbyDiscovery()
+        wifiDirectController?.removeGroupAndClose()
+        wifiDirectController = null
         nsdRegistration?.let { try { nsdManager.unregisterService(it) } catch (_: Exception) {} }
         nsdRegistration = null
         super.onDestroy()

@@ -12,7 +12,9 @@ import android.content.Intent
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import androidx.core.app.NotificationCompat
 import java.io.BufferedInputStream
 import java.io.DataInputStream
@@ -42,6 +44,11 @@ class ReceiverForegroundService : Service() {
     private val approvalSequence = AtomicLong(0)
     private val pairingTokenVault = PairingTokenVault()
     @Volatile private var activePairingToken: String? = null
+    @Volatile private var wifiDirectActive = false
+    @Volatile private var wifiDirectHost: String? = null
+    @Volatile private var wifiDirectController: WifiDirectController? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile private var wifiDirectSetupTimeout: Runnable? = null
     private val fileStore by lazy { IncomingFileStore(applicationContext) }
     private val history by lazy { TransferHistoryRepository(applicationContext) }
     private val handler by lazy {
@@ -81,6 +88,7 @@ class ReceiverForegroundService : Service() {
         }
 
         if (intent?.action == ACTION_START_WIFI ||
+            intent?.action == ACTION_START_WIFI_DIRECT ||
             intent?.action == ACTION_START_BLUETOOTH ||
             intent?.action == ACTION_START_BOTH
         ) stopping.set(false)
@@ -93,13 +101,53 @@ class ReceiverForegroundService : Service() {
         }
         when (intent?.action) {
             ACTION_START_WIFI -> startWifi()
+            ACTION_START_WIFI_DIRECT -> startWifiDirect()
             ACTION_START_BLUETOOTH -> startBluetooth()
             ACTION_START_BOTH -> { startWifi(); startBluetooth() }
         }
         return START_NOT_STICKY
     }
 
-    private fun startWifi() {
+    private fun startWifiDirect() {
+        if (wifiDirectActive && wifiRunning.get() && wifiDirectController != null) {
+            publishStatusSnapshot()
+            return
+        }
+        wifiDirectActive = true
+        wifiDirectHost = null
+        wifiDirectSetupTimeout?.let(mainHandler::removeCallbacks)
+        val setupTimeout = Runnable {
+            if (wifiDirectActive && wifiRunning.get() && wifiDirectHost.isNullOrBlank()) {
+                publishStatus("Wi-Fi Direct did not become ready. Stop receiving and retry, or select the same-network fallback.")
+            }
+        }
+        wifiDirectSetupTimeout = setupTimeout
+        mainHandler.postDelayed(setupTimeout, 45_000L)
+        nsdRegistration?.let { listener -> try { nsdManager.unregisterService(listener) } catch (_: Exception) { } }
+        nsdRegistration = null
+        startWifi(registerNsd = false)
+        wifiDirectController?.close()
+        wifiDirectController = WifiDirectController(
+            this,
+            onPeers = { },
+            onConnection = { connection ->
+                if (connection == null) {
+                    wifiDirectHost = null
+                } else if (connection.isGroupOwner) {
+                    wifiDirectHost = connection.groupOwnerHost
+                    wifiDirectSetupTimeout?.let(mainHandler::removeCallbacks)
+                    wifiDirectSetupTimeout = null
+                    publishStatus("استقبال Wi-Fi Direct جاهز · ${connection.groupOwnerHost}:$WIFI_PORT")
+                } else {
+                    wifiDirectHost = null
+                    publishStatus("لم يصبح هذا الجهاز مضيف مجموعة Wi-Fi Direct؛ أعد المحاولة أو استخدم شبكة Wi-Fi الحالية")
+                }
+            },
+            onStatus = { message -> publishStatus(message) }
+        ).also { it.createReceiverGroup() }
+    }
+
+    private fun startWifi(registerNsd: Boolean = true) {
         if (!wifiRunning.compareAndSet(false, true)) return
         Thread({
             try {
@@ -108,8 +156,8 @@ class ReceiverForegroundService : Service() {
                     bind(InetSocketAddress(WIFI_PORT))
                 }
                 wifiServer = server
-                registerWifiService(server.localPort)
-                publishStatus("استقبال Wi-Fi يعمل · المنفذ $WIFI_PORT")
+                if (registerNsd) registerWifiService(server.localPort)
+                publishStatus(if (wifiDirectActive) "خادم Wi-Fi Direct يعمل؛ بانتظار تكوين الاتصال" else "استقبال Wi-Fi يعمل · المنفذ $WIFI_PORT")
                 while (!server.isClosed && !stopping.get()) {
                     val client = server.accept()
                     activeWifiClient = client
@@ -163,9 +211,17 @@ class ReceiverForegroundService : Service() {
                 nsdRegistration = null
                 wifiServer = null
                 wifiRunning.set(false)
-                sendBroadcast(Intent(ACTION_STATUS_UPDATE).setPackage(packageName)
-                    .putExtra(EXTRA_STATUS, if (bluetoothRunning.get()) "استقبال Bluetooth يعمل" else if (stopping.get()) "تم إيقاف الاستقبال" else "تم إيقاف استقبال Wi-Fi")
-                    .putExtra(EXTRA_RECEIVER_RUNNING, bluetoothRunning.get()))
+                wifiDirectSetupTimeout?.let(mainHandler::removeCallbacks)
+                wifiDirectSetupTimeout = null
+                wifiDirectController?.removeGroupAndClose()
+                wifiDirectController = null
+                wifiDirectActive = false
+                wifiDirectHost = null
+                sendStatusSnapshot(
+                    if (bluetoothRunning.get()) "استقبال Bluetooth يعمل"
+                    else if (stopping.get()) "تم إيقاف الاستقبال"
+                    else "تم إيقاف استقبال Wi-Fi"
+                )
                 if (!bluetoothRunning.get()) stopSelf()
             }
         }, "SENDRO-WiFi-Receiver").start()
@@ -236,9 +292,12 @@ class ReceiverForegroundService : Service() {
             } finally {
                 bluetoothServer = null
                 bluetoothRunning.set(false)
-                sendBroadcast(Intent(ACTION_STATUS_UPDATE).setPackage(packageName)
-                    .putExtra(EXTRA_STATUS, if (wifiRunning.get()) "استقبال Wi-Fi يعمل · المنفذ $WIFI_PORT" else if (stopping.get()) "تم إيقاف الاستقبال" else "تم إيقاف استقبال Bluetooth")
-                    .putExtra(EXTRA_RECEIVER_RUNNING, wifiRunning.get()))
+                sendStatusSnapshot(
+                    if (wifiRunning.get() && wifiDirectActive) "استقبال Wi-Fi Direct يعمل"
+                    else if (wifiRunning.get()) "استقبال Wi-Fi يعمل · المنفذ $WIFI_PORT"
+                    else if (stopping.get()) "تم إيقاف الاستقبال"
+                    else "تم إيقاف استقبال Bluetooth"
+                )
                 if (!wifiRunning.get()) stopSelf()
             }
         }, "SENDRO-Bluetooth-Receiver").start()
@@ -346,6 +405,8 @@ class ReceiverForegroundService : Service() {
         val running = wifiRunning.get() || bluetoothRunning.get()
         val message = when {
             wifiRunning.get() && bluetoothRunning.get() -> "استقبال Wi-Fi وBluetooth يعمل"
+            wifiRunning.get() && wifiDirectActive && !wifiDirectHost.isNullOrBlank() -> "استقبال Wi-Fi Direct جاهز · ${wifiDirectHost}:$WIFI_PORT"
+            wifiRunning.get() && wifiDirectActive -> "استقبال Wi-Fi Direct يعمل؛ بانتظار تكوين الاتصال"
             wifiRunning.get() -> "استقبال Wi-Fi يعمل · المنفذ $WIFI_PORT"
             bluetoothRunning.get() -> "استقبال Bluetooth يعمل"
             else -> "الاستقبال متوقف"
@@ -357,6 +418,8 @@ class ReceiverForegroundService : Service() {
         sendBroadcast(Intent(ACTION_STATUS_UPDATE).setPackage(packageName)
             .putExtra(EXTRA_STATUS, message)
             .putExtra(EXTRA_RECEIVER_RUNNING, running)
+            .putExtra(EXTRA_WIFI_DIRECT_ACTIVE, wifiDirectActive)
+            .putExtra(EXTRA_WIFI_DIRECT_HOST, wifiDirectHost ?: "")
             .putExtra(EXTRA_PAIRING_TOKEN, activePairingToken ?: ""))
     }
 
@@ -387,11 +450,18 @@ class ReceiverForegroundService : Service() {
         try { bluetoothServer?.close() } catch (_: Exception) {}
         nsdRegistration?.let { try { nsdManager.unregisterService(it) } catch (_: Exception) {} }
         nsdRegistration = null
+        wifiDirectSetupTimeout?.let(mainHandler::removeCallbacks)
+        wifiDirectSetupTimeout = null
+        wifiDirectController?.removeGroupAndClose()
+        wifiDirectController = null
+        wifiDirectHost = null
+        wifiDirectActive = false
         super.onDestroy()
     }
 
     companion object {
         const val ACTION_START_WIFI = "com.sendro.share.START_WIFI_RECEIVER"
+        const val ACTION_START_WIFI_DIRECT = "com.sendro.share.START_WIFI_DIRECT_RECEIVER"
         const val ACTION_START_BLUETOOTH = "com.sendro.share.START_BLUETOOTH_RECEIVER"
         const val ACTION_START_BOTH = "com.sendro.share.START_BOTH_RECEIVERS"
         const val ACTION_STOP = "com.sendro.share.STOP_RECEIVER"
@@ -407,6 +477,8 @@ class ReceiverForegroundService : Service() {
         const val EXTRA_REQUEST_NAME = "approval_request_name"
         const val EXTRA_REQUEST_SIZE = "approval_request_size"
         const val EXTRA_PAIRING_TOKEN = "pairing_token"
+        const val EXTRA_WIFI_DIRECT_ACTIVE = "wifi_direct_active"
+        const val EXTRA_WIFI_DIRECT_HOST = "wifi_direct_host"
         private const val CHANNEL_ID = "sendro_receiver_service"
         private const val REQUEST_CHANNEL_ID = "sendro_incoming_requests"
         private const val NOTIFICATION_ID = 4201

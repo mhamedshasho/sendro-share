@@ -14,14 +14,14 @@ Every published APK is currently a testing build signed with the debug key. It i
 
 ## Current Android features
 
-- Send multiple files over local Wi-Fi using one authenticated session and a direct TCP connection.
+- Prefer Android Wi-Fi Direct for peer-to-peer transfers without a router; the existing reachable same-network Wi-Fi method remains an explicit fallback.
 - Explicitly start Wi-Fi or Bluetooth receiving; opening the receive screen does not start a listener unexpectedly.
 - Pair Wi-Fi sessions by scanning a QR code containing a short-lived, one-use 256-bit pairing token.
 - Require a fresh QR scan for each Wi-Fi session; device discovery and manual IP entry identify an address but do not authenticate a peer.
 - Encrypt Wi-Fi session frames with AES-256-GCM and authenticate the pairing handshake with HMAC-SHA256 proofs.
 - Send files over Bluetooth Classic RFCOMM between devices paired in Android settings.
-- Discover SENDRO peers on the same local network using Android NSD/mDNS.
-- Enter a receiver's IP address manually when discovery is unavailable.
+- Discover Wi-Fi Direct peers with Android `WifiP2pManager`; bind only the transfer socket to the detected P2P network.
+- Discover fallback receivers on the same local network using Android NSD/mDNS or enter their IP address manually.
 - Choose files and folders through Android's system document pickers.
 - Export supported installed apps for sharing. Apps made of split APKs are packaged as a ZIP; the recipient may need a compatible installer.
 - Ask the receiving user to approve or reject each incoming file before it is saved.
@@ -37,12 +37,13 @@ Every published APK is currently a testing build signed with the debug key. It i
 ## Requirements
 
 - Android 10 (API 29) or newer.
-- Wi-Fi transfers: both devices must be reachable on the same local network. Some guest networks and access points isolate clients and prevent direct transfers.
+- Wi-Fi Direct requires supported devices and Android's runtime Nearby Devices permission (Android 13+) or Location permission (Android 10–12). Device implementations, location settings, and route availability vary; select the same-network fallback if Direct cannot be established.
+- Same-network fallback requires both devices to be reachable on the same local network. Guest networks and access points may isolate clients.
 - Bluetooth transfers: Bluetooth must be available and the devices must be paired in Android settings. Bluetooth still uses the legacy unencrypted transport; use Wi-Fi QR pairing for the current authenticated-encryption path.
 - The receiver starts a foreground service from SENDRO and can move the app UI to the background while listening. Each incoming file still requires an explicit Accept or Reject action in the notification; approval times out and rejects by default.
 - The receiver can start even when notification permission is denied. When SENDRO is open, incoming requests are shown as an in-app approval dialog. To approve requests while SENDRO is in the background on Android 13 and newer, allow notifications so the actionable approval notification can be shown; otherwise keep SENDRO open to respond.
 - Android 15 applies a system time budget to `dataSync` foreground services (up to six hours in a 24-hour period). SENDRO stops its receiver cleanly when the OS signals that limit; this is not an unlimited always-on service.
-- Background listener behavior, notification actions, device-specific battery restrictions, and Wi-Fi/Bluetooth reliability still require real-device testing.
+- Wi-Fi Direct, background listener behavior, notification actions, device-specific battery restrictions, and Wi-Fi/Bluetooth reliability require two-device physical testing. Wi-Fi Direct is integrated but remains experimental and is not claimed as verified on real devices.
 
 ## Privacy policy
 
@@ -99,13 +100,15 @@ Follow [REAL_DEVICE_TEST_PLAN.md](REAL_DEVICE_TEST_PLAN.md) before treating a bu
 - Incoming-file approval is user consent, not a substitute for peer authentication.
 - A transfer can stop if Android kills the service, the foreground-service time budget expires, the network changes, or Bluetooth disconnects.
 - Transfer resume is not implemented. An interrupted transfer must be started again.
-- Wi-Fi discovery depends on local network multicast support; manual IP entry is available as a fallback.
+- Wi-Fi Direct peer discovery and route binding vary by Android device. The same-network fallback uses multicast-based NSD discovery or manual IP entry.
+- Wi-Fi Direct is SENDRO's transport only; it does not implement SHAREit's QR format, authentication, discovery protocol, or transfer protocol. Local hotspot/tethering mode is not implemented.
 - Android may restrict notifications or background activity according to device and OS settings.
 
 ## Planned work
 
 - Complete cryptographic review of the Wi-Fi handshake and encrypted framing; add formal downgrade, replay, expiry, and multi-device interoperability tests.
 - Bring Bluetooth onto the authenticated encrypted protocol or explicitly keep it disabled for sensitive transfers.
+- Validate Wi-Fi Direct group formation, socket routing, permissions, and authenticated transfers across two or more physical devices and Android versions; handle unsupported devices with the same-network fallback.
 - Harden foreground-service lifecycle handling and validate notification approval behavior across Android versions and manufacturers.
 - Implement durable resumable transfers with verified chunk offsets, restart recovery, and temporary-file cleanup.
 - Add text chat and voice sessions after authenticated peer identity is stable.

@@ -6,8 +6,8 @@ This checklist is for two or more physical Android devices. An emulator-only pas
 
 - [ ] Install the same CI-built debug APK on at least two Android devices.
 - [ ] Record device model, Android version, security patch, and SENDRO version.
-- [ ] Use a private Wi-Fi network where client-to-client traffic is allowed.
-- [ ] Keep a second run available with Wi-Fi client isolation enabled, if the router supports it.
+- [ ] Test Wi-Fi Direct without relying on a shared router, then test the same-network fallback on a private Wi-Fi network where client-to-client traffic is allowed.
+- [ ] Keep a second fallback run available with Wi-Fi client isolation enabled, if the router supports it.
 - [ ] Grant permissions only when the corresponding feature is tested.
 - [ ] Do not use confidential files during pre-release testing.
 
@@ -16,8 +16,17 @@ This checklist is for two or more physical Android devices. An emulator-only pas
 - [ ] First launch opens the SENDRO home screen without a crash.
 - [ ] Home presents the three primary destinations: Send, Receive, and Transfers.
 - [ ] Receiver can be started and stopped repeatedly.
+- [ ] On Android 13+, Direct requests Nearby Devices permission; on Android 10–12, it requests Location permission and explains if location services must be enabled.
+- [ ] Denying Direct permission does not crash the app, leak a receiver group, or prevent the user from selecting same-network fallback.
+- [ ] Direct receiver creates a group and displays its QR/address only after Android reports a usable group-owner address.
+- [ ] Sender discovers and joins the receiving peer; verify it joins the intended group owner rather than forming a competing group.
+- [ ] Direct TCP connects only after binding the socket to the detected P2P network; confirm the secure SENDRO handshake succeeds over that route.
+- [ ] Direct discovery timeout, unsupported hardware, group-formation error, and missing P2P route show retry/fallback guidance without silently switching transports.
+- [ ] Switching between Direct and fallback requires scanning the active receiver's current QR; stale tokens or a QR from the other transport are not reused.
+- [ ] Stopping Direct receiving removes the P2P group and clears the advertised host; restarting works without duplicate listeners.
 - [ ] Receiver remains available while the app is backgrounded within Android foreground-service limits.
-- [ ] Sender discovers an active SENDRO receiver on the same LAN.
+- [ ] Direct mode works between two supported physical devices without a router.
+- [ ] Sender discovers an active SENDRO receiver on the same LAN when fallback is selected.
 - [ ] Manual IP fallback works when mDNS discovery is blocked.
 - [ ] Receiver sees the incoming file name and size before accepting.
 - [ ] Rejecting an incoming file leaves no received file behind.
@@ -45,7 +54,7 @@ This checklist is for two or more physical Android devices. An emulator-only pas
 - [ ] QR/manual address handling does not silently trust a peer identity.
 - [ ] VPN presence is reported only as a connectivity diagnostic; SENDRO must not demand VPN removal when local routing still works.
 - [ ] Wi-Fi loss during transfer produces a clear failure and safe cleanup.
-- [ ] Wi-Fi client isolation produces a useful explanation and manual fallback.
+- [ ] Wi-Fi client isolation produces a useful explanation; same-network fallback remains selectable, and Direct mode can be tested independently.
 - [ ] Bluetooth receiver and sender work between supported paired devices.
 - [ ] Bluetooth permission denial is handled without crashing.
 

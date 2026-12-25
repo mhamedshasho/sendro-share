@@ -5,8 +5,8 @@ SENDRO is an ad-free, direct Android file-sharing application built with Kotlin 
 ## Current functionality
 
 - Three primary app destinations: Send, Receive, and Transfer History, with Settings accessible from the app header.
-- Wi-Fi transfer over TCP on port `43821`.
-- Nearby SENDRO receiver discovery through Android NSD/mDNS on the same reachable local network.
+- Primary peer-to-peer Wi-Fi Direct transfer over TCP on port `43821`, using Android `WifiP2pManager` for discovery and group formation.
+- Explicit same-network Wi-Fi TCP fallback through Android NSD/mDNS discovery or manual IP entry.
 - SENDRO QR pairing with a short-lived, one-use 256-bit credential.
 - HMAC-SHA256 proof-of-possession handshake and per-session AES-256-GCM authenticated frames for Wi-Fi transfers.
 - Explicit incoming-file approval; unknown requests are not silently accepted.
@@ -32,7 +32,10 @@ SHAREit QR payloads and SHAREit discovery, authentication, and transfer protocol
 - Bluetooth Classic remains unauthenticated and unencrypted at the SENDRO application protocol layer.
 - Interrupted transfers cannot currently resume; a failed transfer must be restarted.
 - Selected document URIs are currently staged into app cache for sending. Persistable URI-based selection is not yet the selection model, and very large selections can consume temporary storage.
-- Nearby discovery depends on multicast support and does not provide Wi-Fi Direct.
+- Wi-Fi Direct is integrated but remains experimental until validated between physical devices; Android's P2P route exposure differs across devices. Use same-network Wi-Fi as the explicit fallback if discovery/group formation/routing fails.
+- Android 13+ requires Nearby Devices permission for Wi-Fi Direct; Android 10–12 requires Location permission and may require device location services enabled.
+- Same-network fallback discovery depends on multicast support. Direct and fallback both retain SENDRO's authenticated QR-based Wi-Fi transfer protocol.
+- SENDRO does not implement SHAREit's QR, discovery, or wire protocol; Wi-Fi Direct is not a SHAREit compatibility layer. Local hotspot/tethering mode is not currently implemented.
 - Android may limit background work and foreground-service duration. Physical-device validation is required for notifications, camera scanning, service lifecycle, Wi-Fi, and Bluetooth behavior.
 - SENDRO does not require the user to disable a VPN. VPN presence is a diagnostic only; routing and client-isolation behavior determine whether local transfers work.
 
@@ -60,7 +63,7 @@ GitHub Actions runs automated tests and APK builds. A successful CI run proves o
 
 ## Physical-device validation
 
-Use the repository's `REAL_DEVICE_TEST_PLAN.md` before considering the app ready for release. At minimum, test QR pairing between two devices, mDNS discovery, accepted and rejected requests, multi-file integrity, cancellation, storage failures, camera permissions, notifications, and Bluetooth compatibility.
+Use the repository's `REAL_DEVICE_TEST_PLAN.md` before considering the app ready for release. In particular, validate Wi-Fi Direct group formation and actual socket routing on two physical devices, then test the same-network fallback independently, followed by QR pairing, accepted/rejected requests, multi-file integrity, cancellation, storage failures, camera permissions, notifications, and Bluetooth compatibility.
 
 ## Release notes
 
@@ -75,7 +78,7 @@ Arabic is the default RTL layout and an English/LTR setting is available. The da
 
 ## Platform integration boundaries and TODOs
 
-- **Wi-Fi Direct:** not implemented. Current discovery uses Android NSD/mDNS and current transfer uses TCP on the same reachable local network. Add Wi-Fi Direct only as a separate, tested transport with explicit capability checks and user-visible fallback.
+- **Wi-Fi Direct:** implemented as the preferred transport through Android `WifiP2pManager`; the existing NSD/mDNS/manual-IP same-network TCP route remains an explicit fallback. Physical-device validation is still outstanding, so Direct remains experimental and unsupported routes should be directed to fallback.
 - **Multipeer Connectivity:** iOS-only framework; this Android app cannot use it. A future iOS client would need a separate native implementation and a shared, versioned SENDRO protocol.
 - **Nearby Share / Quick Share:** SENDRO does not call or impersonate the proprietary system sharing service. The Android Sharesheet can be considered as an explicit user handoff, not as a guaranteed programmatic peer-to-peer transport.
 - **Storage Access Framework (SAF):** folder browsing now uses `ACTION_OPEN_DOCUMENT_TREE` via Compose's `OpenDocumentTree` contract and attempts to persist URI permissions. The send picker still stages picked document content into app cache for the current transfer pipeline; migrate that pipeline to URI-backed streaming before claiming large-file/no-copy support.
