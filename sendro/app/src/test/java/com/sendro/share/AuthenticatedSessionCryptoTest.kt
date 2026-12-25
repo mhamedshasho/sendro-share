@@ -49,6 +49,40 @@ class AuthenticatedSessionCryptoTest {
         assertTrue(consumed)
     }
 
+    @Test fun savedRoomCredentialAuthenticatesAmongCandidatesAndDerivesStableRoomKey() {
+        val roomCredential = AuthenticatedSessionCrypto.newPairingToken()
+        val unrelatedQrCredential = AuthenticatedSessionCrypto.newPairingToken()
+        val clientToServer = PipedInputStream(4096)
+        val serverInput = DataInputStream(clientToServer)
+        val clientOutput = DataOutputStream(PipedOutputStream(clientToServer))
+        val serverToClient = PipedInputStream(4096)
+        val clientInput = DataInputStream(serverToClient)
+        val serverOutput = DataOutputStream(PipedOutputStream(serverToClient))
+        val serverResult = AtomicReference<AuthenticatedSessionCrypto.ServerHandshakeResult>()
+        val serverFailure = AtomicReference<Throwable>()
+
+        val server = Thread {
+            try {
+                serverResult.set(AuthenticatedSessionCrypto.serverHandshakeWithCandidates(
+                    serverInput, serverOutput, listOf(unrelatedQrCredential, roomCredential)
+                ) { candidate -> candidate.contentEquals(roomCredential) })
+            } catch (failure: Throwable) { serverFailure.set(failure) }
+        }
+        server.start()
+        val clientSession = AuthenticatedSessionCrypto.clientHandshake(clientInput, clientOutput, roomCredential)
+        server.join(5_000)
+
+        assertFalse("server handshake thread should finish", server.isAlive)
+        serverFailure.get()?.let { throw AssertionError("server handshake failed", it) }
+        val serverResultValue = serverResult.get()
+        assertArrayEquals(clientSession.key, serverResultValue.session.key)
+        assertArrayEquals(roomCredential, serverResultValue.credentialUsed)
+        val clientRoomKey = AuthenticatedSessionCrypto.derivePairingCredential(clientSession.key)
+        val serverRoomKey = AuthenticatedSessionCrypto.derivePairingCredential(serverResultValue.session.key)
+        assertArrayEquals(clientRoomKey, serverRoomKey)
+        assertFalse("room credential must differ from the transient session AES key", clientRoomKey.contentEquals(clientSession.key))
+    }
+
     @Test fun encryptedFramesRoundTripAndSequenceIsBoundToAuthentication() {
         val key = ByteArray(32) { it.toByte() }
         val payload = "SENDRO encrypted payload".toByteArray()

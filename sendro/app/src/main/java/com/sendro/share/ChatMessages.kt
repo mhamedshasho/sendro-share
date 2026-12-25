@@ -14,6 +14,12 @@ internal const val MAX_CHAT_MESSAGE_BYTES = 4096
 internal const val MAX_CHAT_HISTORY_ITEMS = 100
 internal const val CHAT_MESSAGE_RECEIVED_MARKER = "__SENDRO_CHAT_MESSAGE_RECEIVED__"
 
+internal fun chatHistoryFile(filesDirectory: File, roomId: String?): File {
+    val safeRoomId = roomId?.takeIf { it.matches(Regex("[0-9a-f]{64}")) }
+    return if (safeRoomId == null) File(filesDirectory, "sendro-chat-v1.bin")
+    else File(filesDirectory, "sendro-chat-room-$safeRoomId.bin")
+}
+
 internal enum class ChatDirection { OUTGOING, INCOMING }
 
 internal data class ChatMessage(

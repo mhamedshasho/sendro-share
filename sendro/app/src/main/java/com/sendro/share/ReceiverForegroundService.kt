@@ -46,12 +46,14 @@ class ReceiverForegroundService : Service() {
     @Volatile private var activePairingToken: String? = null
     @Volatile private var wifiDirectActive = false
     @Volatile private var wifiDirectHost: String? = null
+    @Volatile private var wifiDirectPeerAddress: String? = null
     @Volatile private var wifiDirectController: WifiDirectController? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile private var wifiDirectSetupTimeout: Runnable? = null
     private val fileStore by lazy { IncomingFileStore(applicationContext) }
+    private val pairedRoomRepository by lazy { PairedRoomRepository(applicationContext) }
     private val history by lazy { TransferHistoryRepository(applicationContext) }
-    private val chatHistory by lazy { ChatMessageRepository(java.io.File(filesDir, "sendro-chat-v1.bin")) }
+    @Volatile private var activePairedRoomId: String? = null
     private val handler by lazy {
         IncomingTransferHandler(
             hasEnoughStorage = fileStore::hasEnoughStorage,
@@ -146,13 +148,16 @@ class ReceiverForegroundService : Service() {
             onConnection = { connection ->
                 if (connection == null) {
                     wifiDirectHost = null
+                    wifiDirectPeerAddress = null
                 } else if (connection.isGroupOwner) {
                     wifiDirectHost = connection.groupOwnerHost
+                    wifiDirectPeerAddress = connection.peerDeviceAddresses.firstOrNull()
                     wifiDirectSetupTimeout?.let(mainHandler::removeCallbacks)
                     wifiDirectSetupTimeout = null
                     publishStatus("استقبال Wi-Fi Direct جاهز · ${connection.groupOwnerHost}:$WIFI_PORT")
                 } else {
                     wifiDirectHost = null
+                    wifiDirectPeerAddress = null
                     publishStatus("لم يصبح هذا الجهاز مضيف مجموعة Wi-Fi Direct؛ أعد المحاولة أو استخدم شبكة Wi-Fi الحالية")
                 }
             },
@@ -178,21 +183,52 @@ class ReceiverForegroundService : Service() {
                         client.soTimeout = 75_000
                         DataInputStream(BufferedInputStream(client.getInputStream())).use { input ->
                             DataOutputStream(client.getOutputStream()).use { output ->
-                                val tokenText = activePairingToken ?: throw IOException("امسح رمز QR الآمن من جهاز الاستقبال أولاً")
-                                val tokenBytes = try {
-                                    java.util.Base64.getUrlDecoder().decode(tokenText)
+                                val tokenBytes = activePairingToken?.let { tokenText ->
+                                    try { java.util.Base64.getUrlDecoder().decode(tokenText) }
+                                    catch (e: Exception) { throw IOException("بيانات الاقتران غير صالحة", e) }
+                                }
+                                val savedCredentials = pairedRoomRepository.load().mapNotNull { room ->
+                                    try { room.credentialBytes() } catch (_: Exception) { null }
+                                }
+                                val candidates = listOfNotNull(tokenBytes) + savedCredentials
+                                if (candidates.isEmpty()) throw IOException("لا توجد بيانات اقتران؛ اعرض رمز QR أولاً")
+                                var authenticatedWithQr = false
+                                val handshake = try {
+                                    AuthenticatedSessionCrypto.serverHandshakeWithCandidates(input, output, candidates) { candidate ->
+                                        if (tokenBytes != null && java.security.MessageDigest.isEqual(candidate, tokenBytes)) {
+                                            pairingTokenVault.consumeBytes(candidate).also { authenticatedWithQr = it }
+                                        } else pairedRoomRepository.findByCredential(candidate) != null
+                                    }
                                 } catch (e: Exception) {
-                                    throw IOException("بيانات الاقتران غير صالحة", e)
+                                    tokenBytes?.fill(0)
+                                    savedCredentials.forEach { it.fill(0) }
+                                    throw e
                                 }
-                                val session = try {
-                                    AuthenticatedSessionCrypto.serverHandshake(
-                                        input, output, tokenBytes, pairingTokenVault::consumeBytes
-                                    )
-                                } finally {
-                                    tokenBytes.fill(0)
-                                }
-                                rotatePairingToken()
+                                val session = handshake.session
                                 try {
+                                    if (authenticatedWithQr) rotatePairingToken()
+                                    var authenticatedRoomId: String? = null
+                                    if (authenticatedWithQr) {
+                                        val roomCredential = AuthenticatedSessionCrypto.derivePairingCredential(session.key)
+                                        try {
+                                            val remoteHost = client.inetAddress?.hostAddress
+                                                ?: throw IOException("Could not identify paired device address")
+                                            val room = pairedRoomRepository.upsert(
+                                                credentialBytes = roomCredential,
+                                                name = "SENDRO · ${remoteHost.take(40)}",
+                                                host = remoteHost,
+                                                port = WIFI_PORT,
+                                                transport = if (wifiDirectActive) "direct" else "wifi",
+                                                wifiDirectPeerAddress = if (wifiDirectActive) wifiDirectPeerAddress else null
+                                            )
+                                            authenticatedRoomId = room.id
+                                            sendBroadcast(Intent(ACTION_PAIRED_ROOM_UPDATE).setPackage(packageName))
+                                        } finally { roomCredential.fill(0) }
+                                    } else {
+                                        authenticatedRoomId = pairedRoomRepository
+                                            .findByCredential(handshake.credentialUsed)?.id
+                                    }
+                                    activePairedRoomId = authenticatedRoomId
                                     val secureInput = DataInputStream(
                                         AuthenticatedFrameInputStream(input, session.key, 0)
                                     )
@@ -204,6 +240,9 @@ class ReceiverForegroundService : Service() {
                                         publishReceiveResult(savedName)
                                     }
                                 } finally {
+                                    handshake.credentialUsed.fill(0)
+                                    tokenBytes?.fill(0)
+                                    savedCredentials.forEach { it.fill(0) }
                                     session.key.fill(0)
                                 }
                             }
@@ -328,8 +367,10 @@ class ReceiverForegroundService : Service() {
     }
 
     private fun recordIncomingChatMessage(text: String) {
-        chatHistory.append(ChatDirection.INCOMING, text)
-        sendBroadcast(Intent(ACTION_CHAT_MESSAGE).setPackage(packageName))
+        ChatMessageRepository(chatHistoryFile(filesDir, activePairedRoomId))
+            .append(ChatDirection.INCOMING, text)
+        sendBroadcast(Intent(ACTION_CHAT_MESSAGE).setPackage(packageName)
+            .putExtra(EXTRA_ROOM_ID, activePairedRoomId.orEmpty()))
         publishStatus("تم استقبال رسالة SENDRO")
     }
 
@@ -500,6 +541,7 @@ class ReceiverForegroundService : Service() {
         const val ACTION_INCOMING_REQUEST = "com.sendro.share.INCOMING_REQUEST"
         const val ACTION_INCOMING_REQUEST_FINISHED = "com.sendro.share.INCOMING_REQUEST_FINISHED"
         const val ACTION_CHAT_MESSAGE = "com.sendro.share.CHAT_MESSAGE"
+        const val ACTION_PAIRED_ROOM_UPDATE = "com.sendro.share.PAIRED_ROOM_UPDATE"
         const val ACTION_PAIRING_TOKEN_UPDATE = "com.sendro.share.PAIRING_TOKEN_UPDATE"
         const val ACTION_QUERY_STATUS = "com.sendro.share.QUERY_RECEIVER_STATUS"
         const val EXTRA_STATUS = "status"
@@ -510,6 +552,7 @@ class ReceiverForegroundService : Service() {
         const val EXTRA_PAIRING_TOKEN = "pairing_token"
         const val EXTRA_WIFI_DIRECT_ACTIVE = "wifi_direct_active"
         const val EXTRA_WIFI_DIRECT_HOST = "wifi_direct_host"
+        const val EXTRA_ROOM_ID = "paired_room_id"
         private const val CHANNEL_ID = "sendro_receiver_service"
         private const val REQUEST_CHANNEL_ID = "sendro_incoming_requests"
         private const val NOTIFICATION_ID = 4201

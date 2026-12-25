@@ -18,7 +18,11 @@ import java.net.InetAddress
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
 
-internal data class WifiDirectConnection(val groupOwnerHost: String, val isGroupOwner: Boolean)
+internal data class WifiDirectConnection(
+    val groupOwnerHost: String,
+    val isGroupOwner: Boolean,
+    val peerDeviceAddresses: Set<String> = emptySet()
+)
 
 /** Small lifecycle-owned wrapper around Android's Wi-Fi P2P callbacks. */
 internal class WifiDirectController(
@@ -224,7 +228,14 @@ internal class WifiDirectController(
                         onConnection(null)
                         onStatus("Wi-Fi Direct connected without a usable group address")
                     } else {
-                        onConnection(WifiDirectConnection(host, info.isGroupOwner))
+                        m.requestGroupInfo(c) { group ->
+                            val peerAddresses = if (info.isGroupOwner) {
+                                group?.clientList.orEmpty().mapNotNull { it.deviceAddress?.takeIf { address -> address.isNotBlank() } }
+                            } else {
+                                listOfNotNull(group?.owner?.deviceAddress?.takeIf { address -> address.isNotBlank() })
+                            }
+                            onConnection(WifiDirectConnection(host, info.isGroupOwner, peerAddresses.toSet()))
+                        }
                     }
                 }
             }

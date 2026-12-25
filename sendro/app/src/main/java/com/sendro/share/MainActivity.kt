@@ -132,6 +132,8 @@ class MainActivity : ComponentActivity() {
     private var receiverWifiDirectActive by mutableStateOf(false)
     private var receiverWifiDirectHost by mutableStateOf("")
     private var activePairingToken by mutableStateOf<String?>(null)
+    private var pairedRoomRevision by mutableIntStateOf(0)
+    private var requestedChatRoomId by mutableStateOf<String?>(null)
     private val receiverStatusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: android.content.Context?, intent: Intent?) {
             when (intent?.action) {
@@ -166,7 +168,12 @@ class MainActivity : ComponentActivity() {
                     val requestId = intent.getLongExtra(ReceiverForegroundService.EXTRA_REQUEST_ID, -1L)
                     if (incomingRequest?.requestId == requestId) incomingRequest = null
                 }
-                ReceiverForegroundService.ACTION_CHAT_MESSAGE -> chatRevision++
+                ReceiverForegroundService.ACTION_CHAT_MESSAGE -> {
+                    requestedChatRoomId = intent.getStringExtra(ReceiverForegroundService.EXTRA_ROOM_ID)
+                        ?.takeIf { it.matches(Regex("[0-9a-f]{64}")) }
+                    chatRevision++
+                }
+                ReceiverForegroundService.ACTION_PAIRED_ROOM_UPDATE -> pairedRoomRevision++
             }
         }
     }
@@ -187,7 +194,9 @@ class MainActivity : ComponentActivity() {
     private var discoveryGeneration = 0
     private var incomingRequest by mutableStateOf<IncomingTransferRequest?>(null)
     private var chatRevision by mutableIntStateOf(0)
-    private val chatMessageRepository by lazy { ChatMessageRepository(File(filesDir, "sendro-chat-v1.bin")) }
+    private fun chatRepositoryForRoom(roomId: String?): ChatMessageRepository =
+        ChatMessageRepository(chatHistoryFile(filesDir, roomId))
+    private val pairedRoomRepository by lazy { PairedRoomRepository(applicationContext) }
     private var transferHistory by mutableStateOf<List<TransferHistoryEntry>>(emptyList())
     private var showClearHistoryDialog by mutableStateOf(false)
     private var availableUpdate by mutableStateOf<AppUpdateInfo?>(null)
@@ -699,10 +708,6 @@ class MainActivity : ComponentActivity() {
         var activeTab by remember { mutableStateOf("home") }
         var status by remember { mutableStateOf("جاهز للمشاركة") }
         var draftMessage by remember { mutableStateOf("") }
-        var chatMessages by remember { mutableStateOf(chatMessageRepository.load()) }
-        LaunchedEffect(chatRevision) {
-            chatMessages = withContext(Dispatchers.IO) { chatMessageRepository.load() }
-        }
         val receiveAddress = if (receiverWifiDirectActive) receiverWifiDirectHost else remember(networkRevision) { localIp() }
         val receiveQr = remember(receiveAddress, receiverIsRunning, receiverWifiDirectActive, activePairingToken) {
             if (receiverIsRunning && activePairingToken != null && (!receiverWifiDirectActive || receiveAddress.isNotBlank())) createPairingQr(receiveAddress, activePairingToken!!) else null
@@ -723,6 +728,23 @@ class MainActivity : ComponentActivity() {
         var transferSpeedText by remember { mutableStateOf("") }
         var ip by remember { mutableStateOf("") }
         var scannedPairingToken by remember { mutableStateOf<String?>(null) }
+        var pairedRooms by remember { mutableStateOf(pairedRoomRepository.load()) }
+        LaunchedEffect(pairedRoomRevision) {
+            pairedRooms = withContext(Dispatchers.IO) { pairedRoomRepository.load() }
+        }
+        var selectedRoomId by remember { mutableStateOf<String?>(null) }
+        var roomToForgetId by remember { mutableStateOf<String?>(null) }
+        val selectedRoom = pairedRooms.firstOrNull { it.id == selectedRoomId }
+        LaunchedEffect(requestedChatRoomId, pairedRooms) {
+            requestedChatRoomId?.takeIf { id -> pairedRooms.any { it.id == id } }?.let { id ->
+                selectedRoomId = id
+                requestedChatRoomId = null
+            }
+        }
+        var chatMessages by remember { mutableStateOf(chatRepositoryForRoom(selectedRoomId).load()) }
+        LaunchedEffect(chatRevision, selectedRoomId) {
+            chatMessages = withContext(Dispatchers.IO) { chatRepositoryForRoom(selectedRoomId).load() }
+        }
         var showManualAddress by remember { mutableStateOf(false) }
         var sendTransport by remember { mutableStateOf("direct") }
         var wifiDirectPeers by remember { mutableStateOf<List<WifiP2pDevice>>(emptyList()) }
@@ -927,15 +949,24 @@ class MainActivity : ComponentActivity() {
                 status = if (englishUi) "Choose a file or write a message first." else "اختر ملفاً أو اكتب رسالة أولاً."
                 return
             }
-            val sendHost = if (sendTransport == "direct") wifiDirectConnection?.groupOwnerHost.orEmpty() else ip.trim()
+            val sendHost = if (sendTransport == "direct") {
+                if (wifiDirectConnection?.isGroupOwner == true) selectedRoom?.host.orEmpty()
+                else wifiDirectConnection?.groupOwnerHost.orEmpty()
+            } else ip.trim()
             val sendPort = selectedWifiPort
-            val sendToken = scannedPairingToken
+            val sendToken = scannedPairingToken ?: selectedRoom?.credential
+            val establishingRoom = selectedRoom == null
             val useDirect = sendTransport == "direct"
             val directController = wifiDirectController
-            val directReady = sendTransport != "direct" ||
-                (wifiDirectConnection != null && !wifiDirectConnection!!.isGroupOwner && wifiDirectConnection!!.groupOwnerHost == ip)
+            val directReady = sendTransport != "direct" || wifiDirectConnection?.let { connection ->
+                if (selectedRoom == null) !connection.isGroupOwner && connection.groupOwnerHost == ip
+                else selectedRoom.transport == "direct" &&
+                    selectedRoom.wifiDirectPeerAddress?.let { expected ->
+                        connection.peerDeviceAddresses.any { it.equals(expected, ignoreCase = true) }
+                    } == true
+            } == true
             if (sendHost.isBlank() || sendToken == null || !directReady) {
-                status = if (englishUi) "Connect to the receiver and scan its current QR code before sending." else "اتصل بجهاز الاستقبال وامسح رمز QR الحالي قبل الإرسال."
+                status = if (englishUi) "Select a paired room or connect to the receiver and scan its QR code." else "اختر غرفة مقترنة أو اتصل بالمستقبل وامسح رمز QR الخاص به."
                 return
             }
             scope.launch {
@@ -944,6 +975,7 @@ class MainActivity : ComponentActivity() {
                 transferSpeedText = ""
                 transferCancellationRequested = false
                 var messageRecord: File? = null
+                var createdRoomId: String? = null
                 try {
                     withContext(Dispatchers.IO) {
                         if (hasMessage) messageRecord = createChatMessageRecord(cacheDir, messageText)
@@ -970,6 +1002,21 @@ class MainActivity : ComponentActivity() {
                                     AuthenticatedSessionCrypto.clientHandshake(rawInput, rawOutput, tokenBytes)
                                 } finally { tokenBytes.fill(0) }
                                 try {
+                                    if (establishingRoom) {
+                                        val roomCredential = AuthenticatedSessionCrypto.derivePairingCredential(session.key)
+                                        try {
+                                            val pairedRoom = pairedRoomRepository.upsert(
+                                                credentialBytes = roomCredential,
+                                                name = "SENDRO · ${sendHost.take(40)}",
+                                                host = sendHost,
+                                                port = sendPort,
+                                                transport = sendTransport,
+                                                wifiDirectPeerAddress = if (sendTransport == "direct")
+                                                    wifiDirectConnection?.peerDeviceAddresses?.firstOrNull() else null
+                                            )
+                                            createdRoomId = pairedRoom.id
+                                        } finally { roomCredential.fill(0) }
+                                    }
                                     val secureOutput = DataOutputStream(AuthenticatedFrameOutputStream(rawOutput, session.key, 0))
                                     val secureInput = DataInputStream(AuthenticatedFrameInputStream(rawInput, session.key, 1))
                                     sendItems.forEachIndexed { index, file ->
@@ -984,7 +1031,8 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
                                         runOnUiThread { transferProgress = (index + 1f) / sendItems.size }
-                                        if (isMessage) chatMessageRepository.append(ChatDirection.OUTGOING, messageText)
+                                        if (isMessage) chatRepositoryForRoom(selectedRoom?.id ?: createdRoomId)
+                                            .append(ChatDirection.OUTGOING, messageText)
                                         else recordTransfer("إرسال", file.name, file.length())
                                     }
                                     secureOutput.flush()
@@ -998,18 +1046,31 @@ class MainActivity : ComponentActivity() {
                         draftMessage = ""
                     }
                     status = when {
-                        files.isEmpty() && englishUi -> "Message sent. Scan the new QR code before the next transfer."
-                        files.isEmpty() -> "تم إرسال الرسالة بنجاح. امسح رمز QR الجديد للنقل التالي."
-                        englishUi -> "Sent ${files.size} file(s)${if (hasMessage) " and message" else ""}. Scan the new QR code before the next transfer."
-                        else -> "تم إرسال ${files.size} ملف/ملفات${if (hasMessage) " ورسالة" else ""} بنجاح. امسح رمز QR الجديد للنقل التالي."
+                        files.isEmpty() && englishUi -> "Message sent to paired room."
+                        files.isEmpty() -> "تم إرسال الرسالة إلى الغرفة المقترنة."
+                        englishUi -> "Sent ${files.size} file(s)${if (hasMessage) " and message" else ""} to paired room."
+                        else -> "تم إرسال ${files.size} ملف/ملفات${if (hasMessage) " ورسالة" else ""} إلى الغرفة المقترنة."
                     }
                     notifyForStatus(status)
                 } catch (e: Exception) {
                     status = if (transferCancellationRequested) "Transfer cancelled" else "Send failed: ${e.localizedMessage ?: "connection lost"}"
                 } finally {
                     withContext(Dispatchers.IO) { messageRecord?.delete() }
+                    if (createdRoomId != null) {
+                        try {
+                            pairedRooms = pairedRoomRepository.load()
+                            selectedRoomId = createdRoomId
+                            // Keep a receiver socket available so the paired peer can initiate a reply.
+                            val receiveIntent = Intent(this@MainActivity, ReceiverForegroundService::class.java)
+                                .setAction(ReceiverForegroundService.ACTION_START_WIFI)
+                            if (Build.VERSION.SDK_INT >= 26) startForegroundService(receiveIntent) else startService(receiveIntent)
+                        } catch (e: Exception) {
+                            status = if (englishUi) "Room saved, but reply listening could not start: ${e.localizedMessage ?: "error"}"
+                            else "حُفظت الغرفة، لكن تعذر تشغيل الاستقبال للرد: ${e.localizedMessage ?: "خطأ"}"
+                        }
+                    }
                     isTransferring = false
-                    scannedPairingToken = null
+                    if (selectedRoom == null) scannedPairingToken = null
                     transferSpeedText = ""
                     cancelActiveTransfer()
                 }
@@ -1129,10 +1190,79 @@ class MainActivity : ComponentActivity() {
                             label = { Text(if (englishUi) "Existing Wi-Fi · fallback" else "شبكة Wi-Fi الحالية · بديل") }
                         )
                     }
+                    if (pairedRooms.isNotEmpty()) {
+                        CardBlock {
+                            Text(if (englishUi) "Paired rooms" else "غرف مقترنة", color = Forest, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                if (englishUi) "Select a saved room to reuse its encrypted credential. Wi-Fi Direct still needs an active Direct connection."
+                                else "اختر غرفة محفوظة لإعادة استخدام بياناتها المشفرة. يحتاج Wi-Fi Direct إلى اتصال Direct نشط.",
+                                color = Ink, fontSize = 12.sp
+                            )
+                            pairedRooms.forEach { room ->
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    FilterChip(
+                                        modifier = Modifier.weight(1f),
+                                        selected = selectedRoomId == room.id,
+                                        onClick = {
+                                            selectedRoomId = room.id
+                                            scannedPairingToken = null
+                                            ip = room.host
+                                            selectedWifiPort = room.port
+                                            sendTransport = room.transport
+                                            status = if (englishUi) "Paired room selected: ${room.name}" else "تم اختيار الغرفة المقترنة: ${room.name}"
+                                        },
+                                        label = { Text("${room.name} · ${room.host}") }
+                                    )
+                                    TextButton(onClick = { roomToForgetId = room.id }) {
+                                        Text(if (englishUi) "Forget" else "نسيان", color = Color(0xFFB04438))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    roomToForgetId?.let { roomId ->
+                        val room = pairedRooms.firstOrNull { it.id == roomId }
+                        if (room != null) {
+                            AlertDialog(
+                                onDismissRequest = { roomToForgetId = null },
+                                title = { Text(if (englishUi) "Forget paired room?" else "هل تريد نسيان الغرفة المقترنة؟") },
+                                text = {
+                                    Text(if (englishUi) "${room.name} will be removed from this device and its credential will no longer be accepted here."
+                                    else "ستُحذف ${room.name} من هذا الجهاز ولن يُقبل رمزها هنا بعد ذلك.")
+                                },
+                                confirmButton = {
+                                    TextButton(onClick = {
+                                        scope.launch {
+                                            try {
+                                                withContext(Dispatchers.IO) { pairedRoomRepository.remove(roomId) }
+                                                pairedRooms = pairedRoomRepository.load()
+                                                if (selectedRoomId == roomId) {
+                                                    selectedRoomId = null
+                                                    ip = ""
+                                                    scannedPairingToken = null
+                                                }
+                                                status = if (englishUi) "Paired room forgotten." else "تم نسيان الغرفة المقترنة."
+                                            } catch (e: Exception) {
+                                                status = "Could not forget paired room: ${e.localizedMessage ?: "error"}"
+                                            } finally { roomToForgetId = null }
+                                        }
+                                    }) { Text(if (englishUi) "Forget" else "نسيان") }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { roomToForgetId = null }) {
+                                        Text(if (englishUi) "Cancel" else "إلغاء")
+                                    }
+                                }
+                            )
+                        }
+                    }
                     CardBlock {
-                        Text(if (englishUi) "Start with secure pairing" else "ابدأ بالاقتران الآمن", color = Forest, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text(if (englishUi) "Pair a new device" else "اقتران جهاز جديد", color = Forest, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         Text(
-                            if (scannedPairingToken != null) {
+                            if (selectedRoom != null) {
+                                if (englishUi) "Saved paired room selected. Send without scanning a new QR code."
+                                else "تم اختيار غرفة مقترنة محفوظة. يمكنك الإرسال دون مسح رمز QR جديد."
+                            } else if (scannedPairingToken != null) {
                                 if (englishUi) "SENDRO pairing verified. Choose files and start sending."
                                 else "تم التحقق من رمز SENDRO. اختر الملفات ثم ابدأ الإرسال."
                             } else if (englishUi) {
@@ -1148,6 +1278,7 @@ class MainActivity : ComponentActivity() {
                                 .addOnSuccessListener { barcode ->
                                     val pairing = SendroQrAddress.parseSecure(barcode.rawValue.orEmpty())
                                     if (pairing != null) {
+                                        selectedRoomId = null
                                         ip = pairing.host
                                         selectedWifiPort = pairing.port
                                         scannedPairingToken = pairing.token
@@ -1636,9 +1767,15 @@ class MainActivity : ComponentActivity() {
                 if (activeTab == "send") {
                     val fileBytes = selectedFiles.sumOf { it.length().coerceAtLeast(0L) }
                     val hasContent = selectedFiles.isNotEmpty() || draftMessage.isNotBlank()
-                    val directReady = sendTransport != "direct" ||
-                        (wifiDirectConnection != null && !wifiDirectConnection!!.isGroupOwner && wifiDirectConnection!!.groupOwnerHost == ip)
-                    val canSendNow = hasContent && ip.isNotBlank() && scannedPairingToken != null && directReady
+                    val directReady = sendTransport != "direct" || wifiDirectConnection?.let { connection ->
+                        if (selectedRoom == null) !connection.isGroupOwner && connection.groupOwnerHost == ip
+                        else selectedRoom.transport == "direct" &&
+                            selectedRoom.wifiDirectPeerAddress?.let { expected ->
+                                connection.peerDeviceAddresses.any { it.equals(expected, ignoreCase = true) }
+                            } == true
+                    } == true
+                    val canSendNow = hasContent && ip.isNotBlank() &&
+                        (scannedPairingToken != null || selectedRoom != null) && directReady
                     Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 5.dp) {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1941,6 +2078,7 @@ class MainActivity : ComponentActivity() {
                     addAction(ReceiverForegroundService.ACTION_INCOMING_REQUEST_FINISHED)
                     addAction(ReceiverForegroundService.ACTION_CHAT_MESSAGE)
                     addAction(ReceiverForegroundService.ACTION_PAIRING_TOKEN_UPDATE)
+                    addAction(ReceiverForegroundService.ACTION_PAIRED_ROOM_UPDATE)
                 },
                 ContextCompat.RECEIVER_NOT_EXPORTED
             )

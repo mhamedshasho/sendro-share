@@ -31,6 +31,7 @@ internal object AuthenticatedSessionCrypto {
     private val random = SecureRandom()
 
     internal data class SessionKeys(val key: ByteArray)
+    internal data class ServerHandshakeResult(val session: SessionKeys, val credentialUsed: ByteArray)
 
     fun newPairingToken(): ByteArray = ByteArray(TOKEN_BYTES).also(random::nextBytes)
 
@@ -64,8 +65,18 @@ internal object AuthenticatedSessionCrypto {
         output: DataOutputStream,
         token: ByteArray,
         consumeToken: (ByteArray) -> Boolean
-    ): SessionKeys {
-        requireToken(token)
+    ): SessionKeys = serverHandshakeWithCandidates(input, output, listOf(token), consumeToken).session
+
+    /** Validates the proof against saved room secrets and the current one-use QR token. */
+    @Throws(IOException::class)
+    fun serverHandshakeWithCandidates(
+        input: DataInputStream,
+        output: DataOutputStream,
+        credentials: List<ByteArray>,
+        acceptCredential: (ByteArray) -> Boolean
+    ): ServerHandshakeResult {
+        require(credentials.isNotEmpty()) { "At least one pairing credential is required" }
+        credentials.forEach(::requireToken)
         val version = try { input.readUnsignedByte() } catch (e: IOException) {
             throw IOException("Missing authenticated handshake", e)
         }
@@ -78,15 +89,29 @@ internal object AuthenticatedSessionCrypto {
         } catch (e: IOException) {
             throw IOException("Truncated authenticated handshake", e)
         }
-        val expected = mac(token, CLIENT_PROOF, clientNonce)
-        if (!MessageDigest.isEqual(expected, suppliedProof)) throw IOException("Invalid pairing credentials")
-        if (!consumeToken(token)) throw IOException("Pairing token is expired, revoked, or already used")
+        val matches = mutableListOf<ByteArray>()
+        credentials.forEach { credential ->
+            val expected = mac(credential, CLIENT_PROOF, clientNonce)
+            if (MessageDigest.isEqual(expected, suppliedProof)) matches += credential
+            expected.fill(0)
+        }
+        val accepted = matches.firstOrNull(acceptCredential)
+            ?: throw IOException("Pairing credential is invalid, expired, or revoked")
 
         val serverNonce = ByteArray(NONCE_BYTES).also(random::nextBytes)
         output.write(serverNonce)
-        output.write(mac(token, SERVER_PROOF, clientNonce, serverNonce))
+        output.write(mac(accepted, SERVER_PROOF, clientNonce, serverNonce))
         output.flush()
-        return SessionKeys(deriveKey(token, clientNonce, serverNonce))
+        return ServerHandshakeResult(
+            session = SessionKeys(deriveKey(accepted, clientNonce, serverNonce)),
+            credentialUsed = accepted.copyOf()
+        )
+    }
+
+    /** Separate long-lived room secret; never reuse a framed-session AES key as its own PSK. */
+    fun derivePairingCredential(sessionKey: ByteArray): ByteArray {
+        requireToken(sessionKey)
+        return mac(sessionKey, ROOM_CREDENTIAL_INFO)
     }
 
     /** Encrypts one bounded frame; sequence numbers are authenticated as AAD. */
@@ -175,5 +200,6 @@ internal object AuthenticatedSessionCrypto {
     private val CLIENT_PROOF = "SENDRO-v2-client-proof".toByteArray(Charsets.US_ASCII)
     private val SERVER_PROOF = "SENDRO-v2-server-proof".toByteArray(Charsets.US_ASCII)
     private val SESSION_INFO = "SENDRO-v2-AES-256-GCM".toByteArray(Charsets.US_ASCII)
+    private val ROOM_CREDENTIAL_INFO = "SENDRO-v2-paired-room-credential".toByteArray(Charsets.US_ASCII)
     private val FRAME_INFO = "SENDRO-v2-frame".toByteArray(Charsets.US_ASCII)
 }
