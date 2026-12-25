@@ -10,7 +10,8 @@ internal fun copyAndVerifyIncomingPayload(
     input: DataInputStream,
     output: OutputStream,
     size: Long,
-    expectedDigest: ByteArray
+    expectedDigest: ByteArray,
+    onProgress: (Long, Long) -> Unit = { _, _ -> }
 ) {
     if (size < 0) throw IOException("Invalid file size")
     if (expectedDigest.size != 32) throw IOException("Invalid SHA-256 digest length")
@@ -31,10 +32,12 @@ internal fun copyAndVerifyIncomingPayload(
             digest.update(singleByte.toByte())
             output.write(singleByte)
             remaining--
+            onProgress(size - remaining, size)
         } else {
             digest.update(buffer, 0, count)
             output.write(buffer, 0, count)
             remaining -= count
+            onProgress(size - remaining, size)
         }
     }
     output.flush()

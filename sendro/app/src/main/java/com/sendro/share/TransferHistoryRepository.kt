@@ -8,7 +8,8 @@ internal data class TransferHistoryEntry(
     val direction: String,
     val name: String,
     val sizeBytes: Long,
-    val timestamp: Long
+    val timestamp: Long,
+    val peer: String? = null
 )
 
 /** Application-scoped persistence for transfer history; safe to use from a Service. */
@@ -26,7 +27,8 @@ internal class TransferHistoryRepository(context: Context) {
                     direction = item.optString("direction"),
                     name = item.optString("name"),
                     sizeBytes = item.optLong("sizeBytes", 0L),
-                    timestamp = item.optLong("timestamp", 0L)
+                    timestamp = item.optLong("timestamp", 0L),
+                    peer = item.optString("peer").takeIf { it.isNotBlank() }
                 )
             }
         } catch (_: Exception) {
@@ -34,9 +36,9 @@ internal class TransferHistoryRepository(context: Context) {
         }
     }
 
-    fun record(direction: String, name: String, sizeBytes: Long): List<TransferHistoryEntry> {
+    fun record(direction: String, name: String, sizeBytes: Long, peer: String? = null): List<TransferHistoryEntry> {
         val updated = (listOf(
-            TransferHistoryEntry(direction, name, sizeBytes, System.currentTimeMillis())
+            TransferHistoryEntry(direction, name, sizeBytes, System.currentTimeMillis(), peer)
         ) + load()).take(MAX_ENTRIES)
         val json = JSONArray()
         updated.forEach { entry ->
@@ -45,6 +47,7 @@ internal class TransferHistoryRepository(context: Context) {
                 put("name", entry.name)
                 put("sizeBytes", entry.sizeBytes)
                 put("timestamp", entry.timestamp)
+                entry.peer?.let { put("peer", it) }
             })
         }
         preferences.edit().putString("entries", json.toString()).apply()
@@ -56,6 +59,6 @@ internal class TransferHistoryRepository(context: Context) {
     }
 
     private companion object {
-        const val MAX_ENTRIES = 30
+        const val MAX_ENTRIES = 100
     }
 }

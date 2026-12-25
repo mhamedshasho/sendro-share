@@ -1,3 +1,20 @@
+# SENDRO Android — SHAREit-style release notes
+
+## What changed
+
+SENDRO now follows the SHAREit flow: a Home screen with **Send** and **Receive** cards and a radar that sweeps for nearby SENDRO phones, a bottom bar (Home, Records, Files, Me), and a tap-to-connect screen where the sender just taps a receiver's avatar. The receiver taps **Receive**, and the sender finds the phone either by tapping it in the list or by scanning the Receive QR code. After connecting, the sender can add more files without reconnecting. Records, received files, themes, and the Arabic/English switch are built in. There are no ads, no game center, no account, and no analytics.
+
+## What SENDRO does differently from SHAREit
+
+| Area | SHAREit | SENDRO |
+| --- | --- | --- |
+| Incoming transfers | Arrive automatically | Receiver approves each connection and each incoming file |
+| Encryption | Not documented | ECDH P-256 key exchange, HKDF session keys, AES-256-GCM frames |
+| Integrity | Not documented | SHA-256 checked after every file |
+| Repeat transfers | Re-pair | Saved rooms resume with a stored secret in one tap |
+| Simultaneous senders | Not documented | Up to 4 senders at once, each with its own progress |
+| Ads / game center | Present | None |
+
 # SENDRO Android Preview — Release notes
 
 ## Included functionality

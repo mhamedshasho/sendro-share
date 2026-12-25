@@ -1,6 +1,6 @@
 <resources>
-    <color name="sendro_forest">#D62828</color>
-    <color name="sendro_green">#E04444</color>
-    <color name="sendro_gold">#F7B7B7</color>
-    <color name="splash_bg">#D62828</color>
+    <color name="sendro_forest">#00A57A</color>
+    <color name="sendro_green">#007E5E</color>
+    <color name="sendro_gold">#C7EEE1</color>
+    <color name="splash_bg">#00A57A</color>
 </resources>

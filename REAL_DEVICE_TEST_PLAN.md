@@ -84,3 +84,16 @@ This checklist is for two or more physical Android devices. An emulator-only pas
 A release is **not ready** if any core transfer test fails, if the receiver can publish incomplete files, or if security claims exceed the implementation. A passing GitHub Actions build proves compilation, lint, and unit-test status only; it does not prove real-device interoperability or production security.
 
 Record results, device details, logs with personal data removed, and reproducible steps for every failure before publishing a release candidate.
+
+## Tap-to-connect (protocol v3) checks
+
+- [ ] Receiver opens Receive; the radar/QR screen appears and the foreground notification shows "Ready to receive".
+- [ ] Sender opens Send, picks files, taps Send; the receiver's phone appears in the nearby list within a few seconds.
+- [ ] Tapping the receiver shows a connect request on the receiver; rejecting it returns the sender to the list with a clear message.
+- [ ] Accepting connects; the receiver then gets a separate approve/reject prompt for each file, and rejecting a file skips it without ending the session.
+- [ ] While a transfer runs, the sender can add more files and they arrive in the same session without reconnecting.
+- [ ] Sending a second time to the same saved room reconnects without a new QR; if the receiver forgot the device, the app falls back to a fresh pairing.
+- [ ] Two senders transfer to one receiver at the same time and both complete.
+- [ ] Received files land in Downloads/SENDRO and match the sender's SHA-256.
+- [ ] Receive QR scan from the camera is not used; scanning inside SENDRO's Send → QR works.
+- [ ] Stopping Receive while a transfer runs closes the session with a visible error on the sender.

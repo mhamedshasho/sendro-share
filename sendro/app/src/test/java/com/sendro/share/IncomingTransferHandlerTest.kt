@@ -36,7 +36,7 @@ class IncomingTransferHandlerTest {
                 "report.txt"
             },
             recordTransfer = { direction, name, size ->
-                assertEquals("استقبال", direction)
+                assertEquals("in", direction)
                 assertEquals("report.txt", name)
                 assertEquals(4L, size)
                 recorded = true

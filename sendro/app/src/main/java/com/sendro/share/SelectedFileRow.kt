@@ -37,6 +37,7 @@ private data class FilePreviewData(
 internal fun SelectedFileRow(
     file: File,
     enabled: Boolean,
+    english: Boolean = false,
     onRemove: () -> Unit
 ) {
     val context = LocalContext.current
@@ -48,7 +49,7 @@ internal fun SelectedFileRow(
     Row(
         modifier = Modifier.fillMaxWidth()
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f), RoundedCornerShape(16.dp))
-            .padding(10.dp),
+            .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(11.dp)
     ) {
@@ -82,9 +83,9 @@ internal fun SelectedFileRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2
             )
-            Text("محدد للإرسال", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            Text(if (english) "Ready to send" else "جاهز للإرسال", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         }
-        TextButton(enabled = enabled, onClick = onRemove) { Text("إزالة") }
+        TextButton(enabled = enabled, onClick = onRemove) { Text(if (english) "Remove" else "إزالة") }
     }
 }
 

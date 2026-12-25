@@ -1,10 +1,11 @@
 <resources>
     <style name="Theme.Sendro" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#D62828</item>
-        <item name="android:statusBarColor">#B51F2B</item>
-        <item name="android:navigationBarColor">#B51F2B</item>
-        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:colorAccent">#00A57A</item>
+        <item name="android:statusBarColor">#F4F7F5</item>
+        <item name="android:navigationBarColor">#F4F7F5</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
         <item name="android:windowBackground">@drawable/splash_screen</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>

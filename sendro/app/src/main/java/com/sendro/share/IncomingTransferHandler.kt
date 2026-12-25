@@ -8,6 +8,8 @@ import java.io.IOException
  * Transport-independent receive handshake shared by Wi-Fi and Bluetooth.
  * Storage, user approval and persistence are injected by the host (Activity or Service).
  */
+internal const val DIRECTION_IN = "in"
+
 internal class IncomingTransferHandler(
     private val hasEnoughStorage: (Long) -> Boolean,
     private val awaitApproval: (String, Long) -> Boolean,
@@ -36,7 +38,7 @@ internal class IncomingTransferHandler(
         output.flush()
         try {
             val savedName = saveIncoming(header.name, header.size, input)
-            recordTransfer("استقبال", savedName, header.size)
+            recordTransfer(DIRECTION_IN, savedName, header.size)
             output.writeByte(COMPLETED)
             output.flush()
             return savedName

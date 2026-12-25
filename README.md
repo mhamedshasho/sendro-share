@@ -12,27 +12,34 @@ SENDRO is a lightweight, ad-free Android file-sharing app. It transfers files di
 
 Every published APK is currently a testing build signed with the debug key. It is not a production-signed release.
 
+## How SENDRO works (SHAREit-style, without ads)
+
+1. **Receive** — on the receiving phone tap *Receive* and then *Turn on*. The phone becomes visible to nearby devices and shows a pairing QR code.
+2. **Send** — on the sending phone tap *Send*, pick files (photos, videos, music, documents, apps, a whole folder), then tap **Send**.
+3. **Connect** — a radar screen lists nearby phones and your recent devices. Tap a phone.
+   - **First time:** the receiver sees "«Name» wants to send you files" and taps *Accept*. SENDRO exchanges a random 256-bit pairing secret over an ephemeral ECDH (P-256) key exchange. The device is saved, so next time it connects with **one tap and no prompt**.
+   - **Saved device / saved room:** the sender proves it knows the saved secret with an HMAC; the receiver never re-prompts.
+4. **Transfer** — a progress ring shows percentage, speed and the current file. The receiver **approves every incoming file** before it is saved.
+5. **Add more files** — after a batch finishes the session stays open; tap *Add more files* to send another batch over the same encrypted connection, then *Done*.
+
+No ads, no game center, no accounts, no cloud. If discovery fails, connect both phones to the same Wi-Fi or scan the receiver's QR code.
+
 ## Current Android features
 
-- Prefer Android Wi-Fi Direct for peer-to-peer transfers without a router; the existing reachable same-network Wi-Fi method remains an explicit fallback.
-- Explicitly start Wi-Fi or Bluetooth receiving; opening the receive screen does not start a listener unexpectedly.
-- Pair Wi-Fi sessions by scanning a QR code containing a short-lived, one-use 256-bit pairing token.
-- Require a fresh QR scan for each Wi-Fi session; device discovery and manual IP entry identify an address but do not authenticate a peer.
-- Encrypt Wi-Fi session frames with AES-256-GCM and authenticate the pairing handshake with HMAC-SHA256 proofs.
-- Send files over Bluetooth Classic RFCOMM between devices paired in Android settings.
-- Discover Wi-Fi Direct peers with Android `WifiP2pManager`; bind only the transfer socket to the detected P2P network.
-- Discover fallback receivers on the same local network using Android NSD/mDNS or enter their IP address manually.
-- Choose files and folders through Android's system document pickers.
-- Export supported installed apps for sharing. Apps made of split APKs are packaged as a ZIP; the recipient may need a compatible installer.
-- Ask the receiving user to approve or reject each incoming file before it is saved.
-- Show transfer progress and speed in the app.
-- Verify received file bytes with SHA-256 before reporting success to the sender.
-- Save received files under `Downloads/SENDRO`.
-- Keep a local history of the latest 30 successful transfers.
-- Show local transfer notifications. SENDRO does not send promotional notifications.
-- Check the project's published GitHub releases when the app opens (at most once every six hours) and through a WorkManager background check scheduled about every 12 hours when a network is available. Android may defer background work to preserve battery.
-- Compare semantic version numbers against stable, non-draft GitHub releases and notify users once per new production release. Preview builds are ignored. If notification permission is unavailable, a new version is still shown in-app when SENDRO is opened. Update checks require an internet connection and do not block file sharing.
-- Open the release notes page for update details. Users who installed SENDRO from Aptoide should install updates through the SENDRO Aptoide listing so the store's app-signing and update flow remains consistent.
+- One-tap *Receive* that turns on Wi-Fi Direct (receiver becomes group owner) **and** a same-network NSD listener at the same time.
+- Sender screen merges Android Wi-Fi Direct peers and same-network SENDRO phones into one nearby-device list, with saved devices marked.
+- **Tap-to-connect** (SENDRO v3 protocol): connection approval on the receiver, encrypted pairing-secret exchange, saved rooms for repeat one-tap sends.
+- **Resume** for saved devices with HMAC-SHA256 proof-of-possession; if the receiver forgot the device, the sender falls back to a new pairing request that the receiver must accept.
+- Every session key comes from fresh ephemeral ECDH values (forward secrecy); all file data, names and control messages travel inside AES-256-GCM authenticated frames.
+- **Add more files without reconnecting** using `BATCH_END`, keep-alives and a long-lived encrypted session.
+- **Several senders at once**: the receiver accepts up to 4 simultaneous connections, each in its own thread, with live per-sender progress.
+- **Approval for every incoming file**, in-app dialog and an actionable notification (Accept / Decline) when the app is in the background.
+- SHA-256 whole-file verification before the sender sees success; incomplete files are deleted.
+- QR fallback (SENDRO v2 one-time token) still works; the code rotates after each use.
+- Received files are saved to `Downloads/SENDRO`, listed in the **Files** tab, and every transfer is listed in **Records** with the peer name.
+- Share installed apps (split APKs packaged as a ZIP) and whole folders (zipped).
+- Arabic and English UI (RTL-aware), four color themes (SENDRO teal by default, red, blue, dark).
+- Update check against GitHub releases only; no promotional notifications.
 
 ## Requirements
 
@@ -95,13 +102,15 @@ Follow [REAL_DEVICE_TEST_PLAN.md](REAL_DEVICE_TEST_PLAN.md) before treating a bu
 
 - Wi-Fi transfers now use a short-lived, one-use QR pairing token, an HMAC-SHA256 proof-of-possession handshake, and AES-256-GCM authenticated frames. The session key is derived separately for each connection.
 - This is a newly integrated custom transport protocol and has **not** received an independent cryptographic audit or real-device interoperability testing. Treat it as experimental; do not transfer highly sensitive or confidential material until the protocol is independently reviewed.
-- Bluetooth remains on the legacy transport and is **not end-to-end encrypted or cryptographically authenticated**. Use Wi-Fi QR pairing for the current protected path.
+- The Bluetooth receiver code remains on the legacy transport and is **not exposed in the new UI**; all UI transfers use the encrypted Wi-Fi paths (Direct, same network, or QR).
 - SHA-256 still provides an additional whole-file integrity check; authenticated encryption protects individual Wi-Fi transport frames against undetected modification.
 - Incoming-file approval is user consent, not a substitute for peer authentication.
 - A transfer can stop if Android kills the service, the foreground-service time budget expires, the network changes, or Bluetooth disconnects.
 - Transfer resume is not implemented. An interrupted transfer must be started again.
 - Wi-Fi Direct peer discovery and route binding vary by Android device. The same-network fallback uses multicast-based NSD discovery or manual IP entry.
 - Wi-Fi Direct is SENDRO's transport only; it does not implement SHAREit's QR format, authentication, discovery protocol, or transfer protocol. Local hotspot/tethering mode is not implemented.
+- Pairing secrets are stored in the app's private SharedPreferences (`sendro_peers`), not in the Android Keystore. Root or full device backup access would expose them; `allowBackup` is disabled.
+- Tap-to-connect has not been audited by an independent cryptographer yet. The first pairing relies on the receiver's on-screen Accept prompt (there is no numeric comparison code yet).
 - Android may restrict notifications or background activity according to device and OS settings.
 
 ## Planned work
@@ -118,6 +127,11 @@ Follow [REAL_DEVICE_TEST_PLAN.md](REAL_DEVICE_TEST_PLAN.md) before treating a bu
 
 No license has been declared yet. Until a license is added, the repository should not be assumed to grant permission to redistribute or reuse the source.
 
+
+## Protocol notes
+
+- Wire: TCP `43821`, hello magic `SNDR`, version `3`, modes `NEW_PAIR`/`RESUME`.
+- Encrypted stream opcodes: `FILE`, `BATCH_END`, `KEEP_ALIVE`, `CLOSE`; the v2 QR path is unchanged (single stream of file records until EOF).
 
 ## QR interoperability boundary
 

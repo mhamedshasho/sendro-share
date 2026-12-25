@@ -27,7 +27,7 @@ internal class IncomingFileStore(context: Context) {
         }
     }
 
-    fun save(name: String, size: Long, input: DataInputStream): String {
+    fun save(name: String, size: Long, input: DataInputStream, onProgress: (Long, Long) -> Unit = { _, _ -> }): String {
         if (size < 0) throw IOException("Invalid file size")
         val safeName = sanitizeIncomingName(name)
         val values = ContentValues().apply {
@@ -41,7 +41,7 @@ internal class IncomingFileStore(context: Context) {
             ?: throw IOException("Could not create destination file")
 
         try {
-            writeAndVerify(uri, size, input)
+            writeAndVerify(uri, size, input, onProgress)
             val published = ContentValues().apply {
                 put(MediaStore.Downloads.IS_PENDING, 0)
             }
@@ -55,11 +55,11 @@ internal class IncomingFileStore(context: Context) {
         return safeName
     }
 
-    private fun writeAndVerify(uri: Uri, size: Long, input: DataInputStream) {
+    private fun writeAndVerify(uri: Uri, size: Long, input: DataInputStream, onProgress: (Long, Long) -> Unit) {
         val expectedDigest = ByteArray(32)
         input.readFully(expectedDigest)
         resolver.openOutputStream(uri)?.use { output ->
-            copyAndVerifyIncomingPayload(input, output, size, expectedDigest)
+            copyAndVerifyIncomingPayload(input, output, size, expectedDigest, onProgress)
         } ?: throw IOException("Could not open destination")
     }
 }
