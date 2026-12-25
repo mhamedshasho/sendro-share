@@ -35,9 +35,10 @@ class ChatMessagesTest {
     @Test fun messageRecordIsRecognizedAndVerifiedAsUtf8() {
         val text = "مرحبا 👋"
         val bytes = text.toByteArray(Charsets.UTF_8)
-        val parsed = readIncomingTransferHeaderOrEof(record(validName, bytes))!!
+        val input = record(validName, bytes)
+        val parsed = readIncomingTransferHeaderOrEof(input)!!
         assertTrue(isChatMessageRecord(parsed.name))
-        assertEquals(text, readVerifiedChatMessage(record(validName, bytes), parsed.size))
+        assertEquals(text, readVerifiedChatMessage(input, parsed.size))
     }
 
     @Test fun incomingMessageUsesApprovalAndDoesNotCreateAFileOrTransferHistoryEntry() {
