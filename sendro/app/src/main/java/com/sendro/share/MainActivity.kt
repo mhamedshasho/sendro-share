@@ -808,12 +808,18 @@ class MainActivity : ComponentActivity() {
                 status = "يلزم السماح بالوصول إلى أجهزة Wi-Fi القريبة للبحث"
             }
         }
-        val wifiDirectPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val wifiDirectPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
             val action = pendingWifiDirectAction
             pendingWifiDirectAction = ""
+            val granted = if (Build.VERSION.SDK_INT >= 33) {
+                ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED
+            } else {
+                ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED &&
+                    ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            }
             if (!granted) {
                 isWifiDirectDiscovering = false
-                status = if (Build.VERSION.SDK_INT >= 33) "Nearby devices permission is needed for Wi-Fi Direct" else "Location permission is needed to discover Wi-Fi Direct devices on this Android version"
+                status = if (Build.VERSION.SDK_INT >= 33) "Nearby devices permission is needed for Wi-Fi Direct" else "Precise location permission is needed for Wi-Fi Direct discovery on this Android version"
             } else when (action) {
                 "discover" -> { isWifiDirectDiscovering = true; wifiDirectController?.discoverPeers() }
                 "receive" -> startWifiDirectReceiver { message -> runOnUiThread { status = message } }
@@ -823,8 +829,15 @@ class MainActivity : ComponentActivity() {
             if (result.values.all { it }) status = "Bluetooth permission granted" else status = "Bluetooth permission is required for Bluetooth transfers"
         }
         fun performWifiDirectAction(action: String) {
-            val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.NEARBY_WIFI_DEVICES else Manifest.permission.ACCESS_FINE_LOCATION
-            if (ContextCompat.checkSelfPermission(this@MainActivity, permission) == PackageManager.PERMISSION_GRANTED) {
+            val requiredPermissions = if (Build.VERSION.SDK_INT >= 33) {
+                listOf(Manifest.permission.NEARBY_WIFI_DEVICES)
+            } else {
+                listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+            }
+            val missingPermissions = requiredPermissions.filter {
+                ContextCompat.checkSelfPermission(this@MainActivity, it) != PackageManager.PERMISSION_GRANTED
+            }
+            if (missingPermissions.isEmpty()) {
                 when (action) {
                     "discover" -> {
                         isWifiDirectDiscovering = true
@@ -834,7 +847,7 @@ class MainActivity : ComponentActivity() {
                 }
             } else {
                 pendingWifiDirectAction = action
-                wifiDirectPermission.launch(permission)
+                wifiDirectPermission.launch(missingPermissions.toTypedArray())
             }
         }
         LaunchedEffect(activeTab, sendTransport) {
