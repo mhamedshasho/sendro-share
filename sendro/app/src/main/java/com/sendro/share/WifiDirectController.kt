@@ -14,6 +14,7 @@ import android.net.wifi.p2p.WifiP2pManager
 import android.os.Looper
 import androidx.core.content.ContextCompat
 import java.io.IOException
+import java.net.InetAddress
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -152,23 +153,49 @@ internal class WifiDirectController(
         removeGroup { close() }
     }
 
-    /** Bind only the transfer socket, never the whole process, to the P2P network. */
+    /** Prefer the published P2P Network; use Android's normal socket route when it is not exposed. */
     @Throws(IOException::class)
-    fun bindSocketToDirectNetwork(socket: Socket) {
-        val candidates = connectivity.allNetworks.mapNotNull { network ->
-            val caps = connectivity.getNetworkCapabilities(network) ?: return@mapNotNull null
-            val link = connectivity.getLinkProperties(network) ?: return@mapNotNull null
-            if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return@mapNotNull null
-            val interfaceName = link.interfaceName.orEmpty().lowercase()
-            if (!interfaceName.contains("p2p")) return@mapNotNull null
-            network
-        }
-        val directNetwork: Network = candidates.firstOrNull()
-            ?: throw IOException("Android did not expose a Wi-Fi Direct network route; use the same-network fallback")
-        try {
-            directNetwork.bindSocket(socket)
+    fun bindSocketToDirectNetwork(socket: Socket, destinationHost: String) {
+        val destination = try {
+            InetAddress.getByName(destinationHost)
         } catch (e: Exception) {
-            throw IOException("Could not bind the transfer socket to Wi-Fi Direct", e)
+            throw IOException("Invalid Wi-Fi Direct receiver address", e)
+        }
+        // P2P callbacks can precede ConnectivityManager's LinkProperties update. Give it a short
+        // chance to publish the peer route; some Android builds do not expose a separate P2P Network.
+        val deadline = System.nanoTime() + 2_000_000_000L
+        var directNetwork: Network? = null
+        do {
+            directNetwork = connectivity.allNetworks.mapNotNull { network ->
+                val caps = connectivity.getNetworkCapabilities(network) ?: return@mapNotNull null
+                val link = connectivity.getLinkProperties(network) ?: return@mapNotNull null
+                val interfaceName = link.interfaceName.orEmpty()
+                val p2pInterface = interfaceName.contains("p2p", ignoreCase = true)
+                val routePrefix = link.routes.asSequence()
+                    .filter { it.matches(destination) }
+                    .map { it.destination.prefixLength }
+                    .maxOrNull() ?: -1
+                when {
+                    p2pInterface -> Triple(network, 1, routePrefix)
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && routePrefix > 0 ->
+                        Triple(network, 0, routePrefix)
+                    else -> null
+                }
+            }.maxWithOrNull(compareBy<Triple<Network, Int, Int>> { it.second }.thenBy { it.third })?.first
+            if (directNetwork == null && System.nanoTime() < deadline) Thread.sleep(150)
+        } while (directNetwork == null && System.nanoTime() < deadline)
+
+        try {
+            val selectedNetwork = directNetwork
+            if (selectedNetwork != null) {
+                selectedNetwork.bindSocket(socket)
+            } else {
+                // This is the standard Wi-Fi P2P client pattern: leave the local address unset
+                // and connect to WifiP2pInfo.groupOwnerAddress so Android routes via the P2P link.
+                socket.bind(null)
+            }
+        } catch (e: Exception) {
+            throw IOException("Could not prepare a Wi-Fi Direct socket to $destinationHost", e)
         }
     }
 

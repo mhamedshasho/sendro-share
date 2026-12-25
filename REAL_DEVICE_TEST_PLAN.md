@@ -20,8 +20,8 @@ This checklist is for two or more physical Android devices. An emulator-only pas
 - [ ] Denying Direct permission does not crash the app, leak a receiver group, or prevent the user from selecting same-network fallback.
 - [ ] Direct receiver creates a group and displays its QR/address only after Android reports a usable group-owner address.
 - [ ] Sender discovers and joins the receiving peer; verify it joins the intended group owner rather than forming a competing group.
-- [ ] Direct TCP connects only after binding the socket to the detected P2P network; confirm the secure SENDRO handshake succeeds over that route.
-- [ ] Direct discovery timeout, unsupported hardware, group-formation error, and missing P2P route show retry/fallback guidance without silently switching transports.
+- [ ] Direct TCP uses the detected P2P Network when Android exposes one; otherwise it uses an unbound local socket to the group-owner address, as in Android's Wi-Fi P2P guidance; confirm the secure SENDRO handshake succeeds.
+- [ ] Direct discovery timeout, unsupported hardware, group-formation error, and an unreachable group-owner route show retry/fallback guidance without silently switching transports.
 - [ ] Switching between Direct and fallback requires scanning the active receiver's current QR; stale tokens or a QR from the other transport are not reused.
 - [ ] Stopping Direct receiving removes the P2P group and clears the advertised host; restarting works without duplicate listeners.
 - [ ] Receiver remains available while the app is backgrounded within Android foreground-service limits.

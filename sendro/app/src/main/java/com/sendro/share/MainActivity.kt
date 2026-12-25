@@ -954,7 +954,7 @@ class MainActivity : ComponentActivity() {
                             socket.use {
                                 if (useDirect) {
                                     (directController ?: throw IOException("Wi-Fi Direct is no longer connected"))
-                                        .bindSocketToDirectNetwork(it)
+                                        .bindSocketToDirectNetwork(it, sendHost)
                                 }
                                 if (transferCancellationRequested) throw IOException("Transfer cancelled")
                                 it.connect(java.net.InetSocketAddress(sendHost, sendPort), 8000)
