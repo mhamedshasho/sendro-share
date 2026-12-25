@@ -7,7 +7,7 @@ import java.net.URI
  * Only RFC1918/private or IPv4 link-local destinations are accepted.
  * This is input validation, not peer authentication.
  */
-internal data class SendroPairingAddress(val host: String, val token: String)
+internal data class SendroPairingAddress(val host: String, val token: String, val port: Int)
 
 internal object SendroQrAddress {
     private const val EXPECTED_PORT = 43821
@@ -29,7 +29,7 @@ internal object SendroQrAddress {
         if (!token.matches(Regex("[A-Za-z0-9_-]{43}"))) return null
         val decoded = try { java.util.Base64.getUrlDecoder().decode(token) } catch (_: Exception) { return null }
         if (decoded.size != 32) return null
-        return SendroPairingAddress(host, token)
+        return SendroPairingAddress(host, token, EXPECTED_PORT)
     }
 
     private fun parsePrivateHost(host: String): String? {
