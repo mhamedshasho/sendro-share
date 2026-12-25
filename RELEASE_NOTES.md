@@ -4,6 +4,10 @@
 
 SENDRO now follows the SHAREit flow: a Home screen with **Send** and **Receive** cards and a radar that sweeps for nearby SENDRO phones, a bottom bar (Home, Records, Files, Me), and a tap-to-connect screen where the sender just taps a receiver's avatar. The receiver taps **Receive**, and the sender finds the phone either by tapping it in the list or by scanning the Receive QR code. After connecting, the sender can add more files without reconnecting. Records, received files, themes, and the Arabic/English switch are built in. There are no ads, no game center, no account, and no analytics.
 
+## File picker (1.1.0)
+
+**Send** now opens a SHAREit-style picker: a "Select files" bar with search, tabs for Music, Photos, Apps, Videos and Files with an underline indicator, a 3-column thumbnail grid grouped by Today/Yesterday, a grid/list switch, a "Selected (n)" sheet where you can review or remove picks, and a **Next** button that opens the send-preparation screen. Preparation checks Wi-Fi (with an Open button) and reminds you to turn off your hotspot (Settings button), and shows an Allow button when the nearby-devices permission is missing. The Files tab lists folders from your storage and still offers Browse all files and Whole folder. Add more files during a transfer opens the same picker.
+
 ## What SENDRO does differently from SHAREit
 
 | Area | SHAREit | SENDRO |

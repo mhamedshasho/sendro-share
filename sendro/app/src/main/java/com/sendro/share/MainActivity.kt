@@ -19,6 +19,7 @@ import android.net.nsd.NsdServiceInfo
 import android.net.wifi.p2p.WifiP2pDevice
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -99,6 +100,11 @@ class MainActivity : ComponentActivity() {
     private var history by mutableStateOf<List<TransferHistoryEntry>>(emptyList())
     private var selectedFiles by mutableStateOf<List<File>>(emptyList())
     private var plannedFiles by mutableStateOf<List<File>>(emptyList())
+    private var pickerSelection by mutableStateOf<List<PickItem>>(emptyList())
+    private val stagedByKey = mutableMapOf<String, File>()
+    private var mediaPermissionMissing by mutableStateOf(false)
+    private var mediaPermissionRevision by mutableIntStateOf(0)
+    private var wifiConnected by mutableStateOf(false)
     private val pendingCleanup = mutableListOf<File>()
     private var filesPreparing by mutableStateOf(false)
     private var statusMessage by mutableStateOf("")
@@ -145,7 +151,7 @@ class MainActivity : ComponentActivity() {
         override fun onCapabilitiesChanged(network: android.net.Network, capabilities: NetworkCapabilities) = refreshNetworkState()
     }
 
-    private fun refreshNetworkState() = runOnUiThread { networkRevision++; refreshVpnStatus() }
+    private fun refreshNetworkState() = runOnUiThread { networkRevision++; refreshVpnStatus(); refreshWifiConnected() }
 
     private val receiverStatusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -296,9 +302,11 @@ class MainActivity : ComponentActivity() {
             }
         }
         val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+        val mediaPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            mediaPermissionMissing = !MediaPermissions.hasAny(this@MainActivity)
+            mediaPermissionRevision++
+        }
 
-        var installedApps by remember { mutableStateOf<List<ApplicationInfo>>(emptyList()) }
-        var showAppsDialog by remember { mutableStateOf(false) }
         var showClearHistoryDialog by remember { mutableStateOf(false) }
 
         fun requestNearbyPermission(): Boolean {
@@ -319,6 +327,16 @@ class MainActivity : ComponentActivity() {
         }
 
         LaunchedEffect(screen) {
+            if (screen == "send" || screen == "send_add") {
+                mediaPermissionMissing = !MediaPermissions.hasAny(this@MainActivity)
+                if (mediaPermissionMissing) mediaPermission.launch(MediaPermissions.required().toTypedArray())
+            }
+            if (screen == "prep") {
+                while (isActive && screen == "prep") {
+                    refreshWifiConnected()
+                    delay(1500)
+                }
+            }
             if (screen == "connect") {
                 startDiscovery()
                 while (isActive && screen == "connect") {
@@ -347,29 +365,55 @@ class MainActivity : ComponentActivity() {
                             onSettings = { screen = "me" },
                             onViewRecords = { screen = "records" }
                         )
-                        "send" -> SendPickScreen(
+                        "send", "send_add" -> {
+                            val addMode = screen == "send_add"
+                            PickerScreen(
+                                english = englishUi,
+                                addMode = addMode,
+                                selection = pickerSelection,
+                                extraFiles = if (addMode) emptyList() else selectedFiles,
+                                busy = filesPreparing,
+                                permissionMissing = mediaPermissionMissing,
+                                permissionRevision = mediaPermissionRevision,
+                                status = statusMessage,
+                                onGrantPermission = { mediaPermission.launch(MediaPermissions.required().toTypedArray()) },
+                                onToggle = ::togglePick,
+                                onClear = { clearSelectedFiles(silent = true); clearPicks() },
+                                onRemoveExtra = ::removeFile,
+                                onBrowseAll = { picker.launch(arrayOf("*/*")) },
+                                onBrowseFolder = { folderPicker.launch(null) },
+                                onBack = {
+                                    if (addMode) {
+                                        screen = "transfer"
+                                    } else {
+                                        clearSelectedFiles(silent = true)
+                                        clearPicks()
+                                        statusMessage = ""
+                                        screen = "home"
+                                    }
+                                },
+                                onNext = { prepareSelected(addMode) }
+                            )
+                        }
+                        "prep" -> SendPrepScreen(
                             english = englishUi,
-                            selected = selectedFiles,
-                            busy = filesPreparing,
-                            onBack = { screen = "home" },
-                            onPick = { mime -> picker.launch(arrayOf(mime)) },
-                            onPickApps = {
-                                try {
-                                    installedApps = packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
-                                        .filter { it.packageName != packageName && (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 && File(it.sourceDir).isFile }
-                                        .sortedBy { it.loadLabel(packageManager).toString().lowercase() }
-                                    showAppsDialog = true
-                                } catch (e: Exception) { statusMessage = e.localizedMessage ?: "" }
-                            },
-                            onPickFolder = { folderPicker.launch(null) },
-                            onRemove = ::removeFile,
-                            onClear = ::clearSelectedFiles,
+                            fileCount = plannedFiles.size,
+                            totalSize = plannedFiles.sumOf { it.length() },
+                            wifiConnected = wifiConnected,
+                            permissionMissing = nearbyPermissionMissing || !hasNearbyPermission(),
+                            onOpenWifi = ::openWifiSettings,
+                            onOpenHotspot = ::openHotspotSettings,
+                            onGrantPermission = { requestNearbyPermission() },
+                            onBack = { screen = "send" },
                             onNext = {
-                                plannedFiles = selectedFiles
-                                selectedFiles = emptyList()
-                                connectingTo = null
-                                statusMessage = ""
-                                screen = "connect"
+                                if (plannedFiles.isEmpty()) {
+                                    statusMessage = if (englishUi) "Pick at least one file to send" else "اختر ملفاً واحداً على الأقل للإرسال"
+                                    screen = "send"
+                                } else {
+                                    connectingTo = null
+                                    statusMessage = ""
+                                    screen = "connect"
+                                }
                             }
                         )
                         "connect" -> Column(Modifier.fillMaxSize()) {
@@ -387,9 +431,7 @@ class MainActivity : ComponentActivity() {
                                 onBack = {
                                     connectingTo = null
                                     pendingDirectSend = null
-                                    if (plannedFiles.isNotEmpty()) selectedFiles = selectedFiles + plannedFiles
-                                    plannedFiles = emptyList()
-                                    screen = "send"
+                                    screen = if (plannedFiles.isNotEmpty()) "prep" else "send"
                                 },
                                 onTapDevice = ::tapDevice,
                                 onTapSaved = ::tapSavedPeer,
@@ -400,7 +442,7 @@ class MainActivity : ComponentActivity() {
                         "transfer" -> TransferScreen(
                             state = sendState,
                             english = englishUi,
-                            onAddMore = { picker.launch(arrayOf("*/*")) },
+                            onAddMore = { screen = "send_add" },
                             onDone = { sendSession?.finish() },
                             onCancel = { sendSession?.cancel() },
                             onBackHome = { finishSendUi() }
@@ -499,35 +541,6 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                if (showAppsDialog) {
-                    AlertDialog(
-                        onDismissRequest = { showAppsDialog = false },
-                        title = { Text(if (englishUi) "Share an installed app" else "مشاركة تطبيق مثبت") },
-                        text = {
-                            if (installedApps.isEmpty()) Text(if (englishUi) "No shareable apps found." else "لا توجد تطبيقات قابلة للمشاركة.")
-                            else LazyColumn(Modifier.height(400.dp)) {
-                                items(installedApps, key = { it.packageName }) { app ->
-                                    TextButton(onClick = {
-                                        showAppsDialog = false
-                                        scope.launch {
-                                            filesPreparing = true
-                                            try {
-                                                val apk = withContext(Dispatchers.IO) { exportInstalledApp(app) }
-                                                addFiles(listOf(apk))
-                                            } catch (e: Exception) {
-                                                statusMessage = (if (englishUi) "Could not export the app: " else "تعذر تصدير التطبيق: ") + (e.localizedMessage ?: "")
-                                            } finally { filesPreparing = false }
-                                        }
-                                    }, modifier = Modifier.fillMaxWidth()) {
-                                        Text(app.loadLabel(packageManager).toString(), color = MaterialTheme.colorScheme.onSurface)
-                                    }
-                                }
-                            }
-                        },
-                        confirmButton = { TextButton(onClick = { showAppsDialog = false }) { Text(if (englishUi) "Close" else "إغلاق") } }
-                    )
-                }
-
                 if (showClearHistoryDialog) {
                     AlertDialog(
                         onDismissRequest = { showClearHistoryDialog = false },
@@ -586,22 +599,7 @@ class MainActivity : ComponentActivity() {
                 val files = withContext(Dispatchers.IO) {
                     val staged = mutableListOf<File>()
                     try {
-                        uris.map { uri ->
-                            val name = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                                if (cursor.moveToFirst()) cursor.getString(0) else "shared_file"
-                            } ?: "shared_file"
-                            val directory = File(cacheDir, "sendro-selection-${System.nanoTime()}")
-                            if (!directory.mkdirs() && !directory.isDirectory) throw IOException("Could not prepare temporary storage")
-                            val temp = File(directory, sanitizeIncomingName(name))
-                            staged += temp
-                            try {
-                                contentResolver.openInputStream(uri)?.use { input -> temp.outputStream().use { input.copyTo(it) } }
-                                    ?: throw IOException("Cannot read selected file")
-                            } catch (e: Exception) {
-                                temp.delete(); temp.parentFile?.delete(); throw e
-                            }
-                            temp
-                        }
+                        uris.map { uri -> stageUri(uri).also { staged += it } }
                     } catch (e: Exception) {
                         staged.forEach { file -> file.delete(); file.parentFile?.delete() }
                         throw e
@@ -614,9 +612,87 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun displayName(uri: Uri, fallback: String = "shared_file"): String = try {
+        contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0)?.takeIf { it.isNotBlank() } ?: fallback else fallback
+        } ?: fallback
+    } catch (_: Exception) { fallback }
+
+    /** Copies one selected item into the transfer cache; returns the staged file. */
+    private fun stageUri(uri: Uri, knownName: String? = null): File {
+        val name = knownName ?: displayName(uri)
+        val directory = File(cacheDir, "sendro-selection-${System.nanoTime()}")
+        if (!directory.mkdirs() && !directory.isDirectory) throw IOException("Could not prepare temporary storage")
+        val temp = File(directory, sanitizeIncomingName(name))
+        try {
+            contentResolver.openInputStream(uri)?.use { input -> temp.outputStream().use { input.copyTo(it, 256 * 1024) } }
+                ?: throw IOException("Cannot read selected file")
+        } catch (e: Exception) {
+            temp.delete(); directory.delete(); throw e
+        }
+        return temp
+    }
+
+    private fun togglePick(item: PickItem) {
+        val keys = pickerSelection.map { it.key }
+        pickerSelection = if (item.key in keys) {
+            stagedByKey.remove(item.key)?.let(::deleteStaged)
+            pickerSelection.filterNot { it.key == item.key }
+        } else pickerSelection + item
+    }
+
+    private fun clearPicks() {
+        stagedByKey.values.forEach(::deleteStaged)
+        stagedByKey.clear()
+        pickerSelection = emptyList()
+    }
+
+    /** Stages every picker item (apps are exported to APK, media is copied) then continues the flow. */
+    private fun prepareSelected(addMode: Boolean) {
+        if (pickerSelection.isEmpty() && selectedFiles.isEmpty()) return
+        val items = pickerSelection
+        val extras = selectedFiles
+        lifecycleScope.launch {
+            filesPreparing = true
+            statusMessage = ""
+            try {
+                val files = withContext(Dispatchers.IO) {
+                    val out = mutableListOf<File>()
+                    out += extras
+                    items.forEach { item ->
+                        val cached = stagedByKey[item.key]
+                        if (cached != null && cached.isFile) { out += cached; return@forEach }
+                        val file = if (item.kind == PickKind.APP) {
+                            val info = packageManager.getApplicationInfo(item.packageName!!, 0)
+                            exportInstalledApp(info)
+                        } else {
+                            stageUri(item.uri ?: throw IOException("Missing file"), item.name)
+                        }
+                        stagedByKey[item.key] = file
+                        out += file
+                    }
+                    out
+                }
+                selectedFiles = emptyList()
+                if (addMode || screen == "transfer") {
+                    addFiles(files)
+                    clearPicks()
+                    screen = "transfer"
+                } else {
+                    val previous = plannedFiles
+                    previous.filter { it !in files }.forEach(::deleteStaged)
+                    plannedFiles = files
+                    screen = "prep"
+                }
+            } catch (e: Exception) {
+                statusMessage = (if (englishUi) "Could not prepare files: " else "تعذر تجهيز الملفات: ") + (e.localizedMessage ?: "")
+            } finally { filesPreparing = false }
+        }
+    }
+
     private fun addFiles(files: List<File>) {
         val session = sendSession
-        if (screen == "transfer" && session != null) {
+        if ((screen == "transfer" || screen == "send_add") && session != null) {
             pendingCleanup += files
             session.addBatch(files)
             sendState = sendState.copy(
@@ -780,6 +856,8 @@ class MainActivity : ComponentActivity() {
         val files = plannedFiles
         plannedFiles = emptyList()
         pendingCleanup += files
+        stagedByKey.clear()
+        pickerSelection = emptyList()
         when (device.kind) {
             NearbyKind.NEARBY -> beginSend(
                 PeerTarget(PeerKind.NEARBY, device.host, device.port, device.name, savedPeer = device.savedPeer),
@@ -819,6 +897,8 @@ class MainActivity : ComponentActivity() {
         val files = plannedFiles
         plannedFiles = emptyList()
         pendingCleanup += files
+        stagedByKey.clear()
+        pickerSelection = emptyList()
         beginSend(
             PeerTarget(PeerKind.NEARBY, peer.lastHost, peer.lastPort.takeIf { it > 0 } ?: WIFI_PORT, peer.name, savedPeer = peer),
             files, bindDirect = null
@@ -837,6 +917,8 @@ class MainActivity : ComponentActivity() {
                 val files = plannedFiles
                 plannedFiles = emptyList()
                 pendingCleanup += files
+                stagedByKey.clear()
+                pickerSelection = emptyList()
                 beginSend(PeerTarget(PeerKind.QR, pairing.host, pairing.port, DeviceIdentity.name(this), qrToken = pairing.token), files, bindDirect = null)
             }
             .addOnFailureListener {
@@ -1058,6 +1140,28 @@ class MainActivity : ComponentActivity() {
         vpnActive = network != null && manager.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
     }
 
+    private fun refreshWifiConnected() {
+        val manager = getSystemService(ConnectivityManager::class.java)
+        val network = manager.activeNetwork
+        wifiConnected = network != null && manager.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+    }
+
+    private fun openWifiSettings() {
+        val candidates = listOf(Intent(Settings.Panel.ACTION_WIFI), Intent(Settings.ACTION_WIFI_SETTINGS), Intent(Settings.ACTION_WIRELESS_SETTINGS))
+        for (intent in candidates) {
+            try { startActivity(intent); return } catch (_: Exception) { }
+        }
+    }
+
+    private fun openHotspotSettings() {
+        val candidates = if (Build.VERSION.SDK_INT >= 30)
+            listOf(Intent("android.settings.WIFI_HOTSPOT_SETTINGS"), Intent(Settings.ACTION_WIRELESS_SETTINGS), Intent(Settings.ACTION_SETTINGS))
+        else listOf(Intent(Settings.ACTION_WIRELESS_SETTINGS), Intent(Settings.ACTION_SETTINGS))
+        for (intent in candidates) {
+            try { startActivity(intent); return } catch (_: Exception) { }
+        }
+    }
+
     // ------------------------------------------------------------------ notifications / updates
 
     private fun createNotificationChannels() {
@@ -1142,6 +1246,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshVpnStatus()
+        refreshWifiConnected()
         checkForUpdatesIfDue()
     }
 
@@ -1189,6 +1294,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        runCatching { stagedByKey.values.forEach(::deleteStaged) }
+        stagedByKey.clear()
         incomingRequests.forEach { request ->
             try {
                 startService(Intent(this, ReceiverForegroundService::class.java)
