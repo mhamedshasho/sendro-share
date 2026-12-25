@@ -41,7 +41,7 @@ class ReceiverForegroundService : Service() {
     private val nsdManager by lazy { getSystemService(NsdManager::class.java) }
     @Volatile private var nsdRegistration: NsdManager.RegistrationListener? = null
     private val bluetoothRunning = AtomicBoolean(false)
-    private val approvalSequence = AtomicLong(0)
+    private val approvalSequence = AtomicLong(System.currentTimeMillis().coerceAtLeast(1L) shl 10)
     private val pairingTokenVault = PairingTokenVault()
     @Volatile private var activePairingToken: String? = null
     @Volatile private var wifiDirectActive = false
@@ -51,12 +51,25 @@ class ReceiverForegroundService : Service() {
     @Volatile private var wifiDirectSetupTimeout: Runnable? = null
     private val fileStore by lazy { IncomingFileStore(applicationContext) }
     private val history by lazy { TransferHistoryRepository(applicationContext) }
+    private val chatHistory by lazy { ChatMessageRepository(java.io.File(filesDir, "sendro-chat-v1.bin")) }
     private val handler by lazy {
         IncomingTransferHandler(
             hasEnoughStorage = fileStore::hasEnoughStorage,
             awaitApproval = ::awaitIncomingApproval,
             saveIncoming = fileStore::save,
-            recordTransfer = { direction, name, size -> history.record(direction, name, size) }
+            recordTransfer = { direction, name, size -> history.record(direction, name, size) },
+            receiveChatMessage = ::recordIncomingChatMessage
+        )
+    }
+    private val bluetoothFileHandler by lazy {
+        IncomingTransferHandler(
+            hasEnoughStorage = fileStore::hasEnoughStorage,
+            awaitApproval = { name, size ->
+                awaitIncomingApproval(if (isChatMessageRecord(name)) "Bluetooth text file" else name, size)
+            },
+            saveIncoming = fileStore::save,
+            recordTransfer = { direction, name, size -> history.record(direction, name, size) },
+            supportChatMessages = false
         )
     }
 
@@ -188,7 +201,7 @@ class ReceiverForegroundService : Service() {
                                     )
                                     while (!stopping.get()) {
                                         val savedName = handler.receiveNext(secureInput, secureOutput) ?: break
-                                        publishStatus("تم استقبال الملف: $savedName")
+                                        publishReceiveResult(savedName)
                                     }
                                 } finally {
                                     session.key.fill(0)
@@ -276,8 +289,8 @@ class ReceiverForegroundService : Service() {
                     try {
                         DataInputStream(BufferedInputStream(client.inputStream)).use { input ->
                             DataOutputStream(client.outputStream).use { output ->
-                                val savedName = handler.receive(input, output)
-                                publishStatus("تم استقبال الملف: $savedName")
+                                val savedName = bluetoothFileHandler.receive(input, output)
+                                publishReceiveResult(savedName)
                             }
                         }
                     } catch (e: Exception) {
@@ -314,13 +327,24 @@ class ReceiverForegroundService : Service() {
         }
     }
 
+    private fun recordIncomingChatMessage(text: String) {
+        chatHistory.append(ChatDirection.INCOMING, text)
+        sendBroadcast(Intent(ACTION_CHAT_MESSAGE).setPackage(packageName))
+        publishStatus("تم استقبال رسالة SENDRO")
+    }
+
+    private fun publishReceiveResult(result: String) {
+        if (result == CHAT_MESSAGE_RECEIVED_MARKER) publishStatus("تم استقبال رسالة SENDRO")
+        else publishStatus("تم استقبال الملف: $result")
+    }
+
     private fun awaitIncomingApproval(name: String, size: Long): Boolean {
         val decision = PendingDecision(id = approvalSequence.incrementAndGet())
         synchronized(this) {
             if (pendingDecision != null) return false
             pendingDecision = decision
         }
-        val requestCode = (decision.id % Int.MAX_VALUE).toInt()
+        val requestCode = ((decision.id xor (decision.id ushr 32)) and 0x3FFFFFFFL).toInt()
         val acceptIntent = Intent(this, ReceiverForegroundService::class.java)
             .setAction(ACTION_ACCEPT).putExtra(EXTRA_REQUEST_ID, decision.id)
         val rejectIntent = Intent(this, ReceiverForegroundService::class.java)
@@ -329,11 +353,14 @@ class ReceiverForegroundService : Service() {
             acceptIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val reject = PendingIntent.getService(this, requestCode * 2 + 1,
             rejectIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val isMessage = isChatMessageRecord(name)
+        val requestLabel = if (isMessage) "رسالة نصية جديدة" else "طلب استقبال ملف"
+        val requestDescription = if (isMessage) "هل تريد استقبال رسالة نصية؟ (${formatSize(size)})" else "هل تريد استقبال الملف $name (${formatSize(size)})؟"
         val request = NotificationCompat.Builder(this, REQUEST_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("طلب استقبال ملف")
-            .setContentText("$name · " + formatSize(size))
-            .setStyle(NotificationCompat.BigTextStyle().bigText("هل تريد استقبال الملف $name (" + formatSize(size) + ")؟"))
+            .setContentTitle(requestLabel)
+            .setContentText(if (isMessage) "رسالة SENDRO · ${formatSize(size)}" else "$name · ${formatSize(size)}")
+            .setStyle(NotificationCompat.BigTextStyle().bigText(requestDescription))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .addAction(android.R.drawable.checkbox_on_background, "قبول", accept)
@@ -348,6 +375,8 @@ class ReceiverForegroundService : Service() {
             catch (_: InterruptedException) { false }
         synchronized(this) { if (pendingDecision === decision) pendingDecision = null }
         getSystemService(NotificationManager::class.java).cancel(REQUEST_NOTIFICATION_ID)
+        sendBroadcast(Intent(ACTION_INCOMING_REQUEST_FINISHED).setPackage(packageName)
+            .putExtra(EXTRA_REQUEST_ID, decision.id))
         return accepted && !stopping.get()
     }
 
@@ -469,6 +498,8 @@ class ReceiverForegroundService : Service() {
         const val ACTION_REJECT = "com.sendro.share.REJECT_INCOMING"
         const val ACTION_STATUS_UPDATE = "com.sendro.share.RECEIVER_STATUS_UPDATE"
         const val ACTION_INCOMING_REQUEST = "com.sendro.share.INCOMING_REQUEST"
+        const val ACTION_INCOMING_REQUEST_FINISHED = "com.sendro.share.INCOMING_REQUEST_FINISHED"
+        const val ACTION_CHAT_MESSAGE = "com.sendro.share.CHAT_MESSAGE"
         const val ACTION_PAIRING_TOKEN_UPDATE = "com.sendro.share.PAIRING_TOKEN_UPDATE"
         const val ACTION_QUERY_STATUS = "com.sendro.share.QUERY_RECEIVER_STATUS"
         const val EXTRA_STATUS = "status"

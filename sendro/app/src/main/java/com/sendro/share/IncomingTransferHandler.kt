@@ -12,7 +12,9 @@ internal class IncomingTransferHandler(
     private val hasEnoughStorage: (Long) -> Boolean,
     private val awaitApproval: (String, Long) -> Boolean,
     private val saveIncoming: (String, Long, DataInputStream) -> String,
-    private val recordTransfer: (String, String, Long) -> Unit
+    private val recordTransfer: (String, String, Long) -> Unit,
+    private val receiveChatMessage: (String) -> Unit = {},
+    private val supportChatMessages: Boolean = true
 ) {
     fun receive(input: DataInputStream, output: DataOutputStream): String =
         receiveNext(input, output) ?: throw java.io.EOFException("No transfer record")
@@ -20,7 +22,13 @@ internal class IncomingTransferHandler(
     /** Receives one file record; null means the authenticated peer cleanly ended the batch. */
     fun receiveNext(input: DataInputStream, output: DataOutputStream): String? {
         val header = readIncomingTransferHeaderOrEof(input) ?: return null
-        if (!hasEnoughStorage(header.size)) {
+        val isChatMessage = supportChatMessages && isChatMessageRecord(header.name)
+        if (isChatMessage && header.size !in 1L..MAX_CHAT_MESSAGE_BYTES.toLong()) {
+            output.writeByte(REJECTED)
+            output.flush()
+            throw IOException("Invalid SENDRO message size")
+        }
+        if (!isChatMessage && !hasEnoughStorage(header.size)) {
             output.writeByte(REJECT_INSUFFICIENT_STORAGE)
             output.flush()
             throw IOException("Not enough storage space for this file")
@@ -35,8 +43,12 @@ internal class IncomingTransferHandler(
         output.writeByte(ACCEPTED)
         output.flush()
         try {
-            val savedName = saveIncoming(header.name, header.size, input)
-            recordTransfer("استقبال", savedName, header.size)
+            val savedName = if (isChatMessage) {
+                receiveChatMessage(readVerifiedChatMessage(input, header.size))
+                CHAT_MESSAGE_RECEIVED_MARKER
+            } else {
+                saveIncoming(header.name, header.size, input).also { recordTransfer("استقبال", it, header.size) }
+            }
             output.writeByte(COMPLETED)
             output.flush()
             return savedName

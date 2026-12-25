@@ -104,8 +104,10 @@ private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34
 private data class NearbyPeer(val name: String, val host: String, val port: Int)
 
 private data class IncomingTransferRequest(
+    val requestId: Long,
     val name: String,
     val size: Long,
+    val isMessage: Boolean,
     val respond: (Boolean) -> Unit
 )
 
@@ -152,7 +154,7 @@ class MainActivity : ComponentActivity() {
                     val requestName = intent.getStringExtra(ReceiverForegroundService.EXTRA_REQUEST_NAME) ?: return
                     val requestSize = intent.getLongExtra(ReceiverForegroundService.EXTRA_REQUEST_SIZE, -1L)
                     if (requestId < 0L || requestSize < 0L) return
-                    incomingRequest = IncomingTransferRequest(requestName, requestSize) { accepted ->
+                    incomingRequest = IncomingTransferRequest(requestId, requestName, requestSize, isChatMessageRecord(requestName)) { accepted ->
                         val action = if (accepted) ReceiverForegroundService.ACTION_ACCEPT else ReceiverForegroundService.ACTION_REJECT
                         startService(Intent(this@MainActivity, ReceiverForegroundService::class.java)
                             .setAction(action)
@@ -160,6 +162,11 @@ class MainActivity : ComponentActivity() {
                         incomingRequest = null
                     }
                 }
+                ReceiverForegroundService.ACTION_INCOMING_REQUEST_FINISHED -> {
+                    val requestId = intent.getLongExtra(ReceiverForegroundService.EXTRA_REQUEST_ID, -1L)
+                    if (incomingRequest?.requestId == requestId) incomingRequest = null
+                }
+                ReceiverForegroundService.ACTION_CHAT_MESSAGE -> chatRevision++
             }
         }
     }
@@ -179,6 +186,8 @@ class MainActivity : ComponentActivity() {
     private val discoveredPeers = linkedMapOf<String, NearbyPeer>()
     private var discoveryGeneration = 0
     private var incomingRequest by mutableStateOf<IncomingTransferRequest?>(null)
+    private var chatRevision by mutableIntStateOf(0)
+    private val chatMessageRepository by lazy { ChatMessageRepository(File(filesDir, "sendro-chat-v1.bin")) }
     private var transferHistory by mutableStateOf<List<TransferHistoryEntry>>(emptyList())
     private var showClearHistoryDialog by mutableStateOf(false)
     private var availableUpdate by mutableStateOf<AppUpdateInfo?>(null)
@@ -282,7 +291,7 @@ class MainActivity : ComponentActivity() {
     private fun awaitIncomingApproval(name: String, size: Long): Boolean {
         val latch = CountDownLatch(1)
         val decision = AtomicBoolean(false)
-        val request = IncomingTransferRequest(name, size) { accepted ->
+        val request = IncomingTransferRequest(-1L, name, size, isChatMessageRecord(name)) { accepted ->
             decision.set(accepted)
             latch.countDown()
         }
@@ -453,7 +462,8 @@ class MainActivity : ComponentActivity() {
             hasEnoughStorage = ::hasEnoughStorage,
             awaitApproval = ::awaitIncomingApproval,
             saveIncoming = ::saveIncoming,
-            recordTransfer = ::recordTransfer
+            recordTransfer = ::recordTransfer,
+            supportChatMessages = false
         )
     }
 
@@ -688,6 +698,11 @@ class MainActivity : ComponentActivity() {
     private fun SendroScreen() {
         var activeTab by remember { mutableStateOf("home") }
         var status by remember { mutableStateOf("جاهز للمشاركة") }
+        var draftMessage by remember { mutableStateOf("") }
+        var chatMessages by remember { mutableStateOf(chatMessageRepository.load()) }
+        LaunchedEffect(chatRevision) {
+            chatMessages = withContext(Dispatchers.IO) { chatMessageRepository.load() }
+        }
         val receiveAddress = if (receiverWifiDirectActive) receiverWifiDirectHost else remember(networkRevision) { localIp() }
         val receiveQr = remember(receiveAddress, receiverIsRunning, receiverWifiDirectActive, activePairingToken) {
             if (receiverIsRunning && activePairingToken != null && (!receiverWifiDirectActive || receiveAddress.isNotBlank())) createPairingQr(receiveAddress, activePairingToken!!) else null
@@ -721,6 +736,7 @@ class MainActivity : ComponentActivity() {
         var isDiscovering by remember { mutableStateOf(false) }
         var installedApps by remember { mutableStateOf<List<ApplicationInfo>>(emptyList()) }
         var showAppsDialog by remember { mutableStateOf(false) }
+        var appSearch by remember { mutableStateOf("") }
                 var showDevices by remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
         var showNotificationPrompt by remember {
@@ -903,6 +919,103 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        fun sendWifiSelection() {
+            val files = selectedFiles.toList()
+            val messageText = draftMessage.trim()
+            val hasMessage = messageText.isNotEmpty()
+            if (files.isEmpty() && !hasMessage) {
+                status = if (englishUi) "Choose a file or write a message first." else "اختر ملفاً أو اكتب رسالة أولاً."
+                return
+            }
+            val sendHost = if (sendTransport == "direct") wifiDirectConnection?.groupOwnerHost.orEmpty() else ip.trim()
+            val sendPort = selectedWifiPort
+            val sendToken = scannedPairingToken
+            val useDirect = sendTransport == "direct"
+            val directController = wifiDirectController
+            val directReady = sendTransport != "direct" ||
+                (wifiDirectConnection != null && !wifiDirectConnection!!.isGroupOwner && wifiDirectConnection!!.groupOwnerHost == ip)
+            if (sendHost.isBlank() || sendToken == null || !directReady) {
+                status = if (englishUi) "Connect to the receiver and scan its current QR code before sending." else "اتصل بجهاز الاستقبال وامسح رمز QR الحالي قبل الإرسال."
+                return
+            }
+            scope.launch {
+                isTransferring = true
+                transferProgress = 0f
+                transferSpeedText = ""
+                transferCancellationRequested = false
+                var messageRecord: File? = null
+                try {
+                    withContext(Dispatchers.IO) {
+                        if (hasMessage) messageRecord = createChatMessageRecord(cacheDir, messageText)
+                        val sendItems = files + listOfNotNull(messageRecord)
+                        val socket = Socket()
+                        activeWifiSocket = socket
+                        try {
+                            socket.use {
+                                if (useDirect) {
+                                    (directController ?: throw IOException("Wi-Fi Direct is no longer connected"))
+                                        .bindSocketToDirectNetwork(it)
+                                }
+                                if (transferCancellationRequested) throw IOException("Transfer cancelled")
+                                it.connect(java.net.InetSocketAddress(sendHost, sendPort), 8000)
+                                it.soTimeout = 65_000
+                                val rawOutput = DataOutputStream(BufferedOutputStream(it.getOutputStream()))
+                                val rawInput = DataInputStream(BufferedInputStream(it.getInputStream()))
+                                val tokenBytes = try {
+                                    java.util.Base64.getUrlDecoder().decode(sendToken)
+                                } catch (e: Exception) {
+                                    throw IOException("Pairing data is invalid; scan the QR code again", e)
+                                }
+                                val session = try {
+                                    AuthenticatedSessionCrypto.clientHandshake(rawInput, rawOutput, tokenBytes)
+                                } finally { tokenBytes.fill(0) }
+                                try {
+                                    val secureOutput = DataOutputStream(AuthenticatedFrameOutputStream(rawOutput, session.key, 0))
+                                    val secureInput = DataInputStream(AuthenticatedFrameInputStream(rawInput, session.key, 1))
+                                    sendItems.forEachIndexed { index, file ->
+                                        if (transferCancellationRequested) throw IOException("Transfer cancelled")
+                                        val isMessage = isChatMessageRecord(file.name)
+                                        val itemLabel = if (isMessage) "message" else file.name
+                                        runOnUiThread { status = "Sending ${if (isMessage) "message" else "file"} ${index + 1} of ${sendItems.size}: $itemLabel" }
+                                        writeFile(file, secureOutput, secureInput) { sent, total, speed ->
+                                            runOnUiThread {
+                                                transferProgress = (index.toFloat() + if (total > 0) sent.toFloat() / total else 1f) / sendItems.size
+                                                transferSpeedText = android.text.format.Formatter.formatFileSize(this@MainActivity, speed) + "/s"
+                                            }
+                                        }
+                                        runOnUiThread { transferProgress = (index + 1f) / sendItems.size }
+                                        if (isMessage) chatMessageRepository.append(ChatDirection.OUTGOING, messageText)
+                                        else recordTransfer("إرسال", file.name, file.length())
+                                    }
+                                    secureOutput.flush()
+                                } finally { session.key.fill(0) }
+                            }
+                        } finally { activeWifiSocket = null }
+                    }
+                    transferProgress = 1f
+                    if (hasMessage) {
+                        chatRevision++
+                        draftMessage = ""
+                    }
+                    status = when {
+                        files.isEmpty() && englishUi -> "Message sent. Scan the new QR code before the next transfer."
+                        files.isEmpty() -> "تم إرسال الرسالة بنجاح. امسح رمز QR الجديد للنقل التالي."
+                        englishUi -> "Sent ${files.size} file(s)${if (hasMessage) " and message" else ""}. Scan the new QR code before the next transfer."
+                        else -> "تم إرسال ${files.size} ملف/ملفات${if (hasMessage) " ورسالة" else ""} بنجاح. امسح رمز QR الجديد للنقل التالي."
+                    }
+                    notifyForStatus(status)
+                } catch (e: Exception) {
+                    status = if (transferCancellationRequested) "Transfer cancelled" else "Send failed: ${e.localizedMessage ?: "connection lost"}"
+                } finally {
+                    withContext(Dispatchers.IO) { messageRecord?.delete() }
+                    isTransferring = false
+                    scannedPairingToken = null
+                    transferSpeedText = ""
+                    cancelActiveTransfer()
+                }
+            }
+        }
+
         CompositionLocalProvider(LocalLayoutDirection provides (if (englishUi) LayoutDirection.Ltr else LayoutDirection.Rtl)) {
         val colorScheme = if (appTheme == "black_red") {
             darkColorScheme(
@@ -1052,6 +1165,43 @@ class MainActivity : ComponentActivity() {
                             Text((if (englishUi) "Paired device: " else "الجهاز المقترن: ") + ip, color = Green, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
+                    CardBlock {
+                        Text(if (englishUi) "Messages" else "الرسائل", color = Forest, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        if (chatMessages.isEmpty()) {
+                            Text(if (englishUi) "Write a message below. It will be delivered through the same secure paired session." else "اكتب رسالتك هنا؛ ستُرسل عبر جلسة الاقتران الآمنة نفسها.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                        } else {
+                            chatMessages.takeLast(5).forEach { message ->
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = if (message.direction == ChatDirection.OUTGOING) MaterialTheme.colorScheme.primaryContainer else Canvas,
+                                    shape = RoundedCornerShape(13.dp)
+                                ) {
+                                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(if (message.direction == ChatDirection.OUTGOING) {
+                                            if (englishUi) "You" else "أنت"
+                                        } else if (englishUi) "Received" else "واردة", color = Forest, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        Text(message.text, color = Ink, fontSize = 13.sp)
+                                    }
+                                }
+                            }
+                        }
+                        OutlinedTextField(
+                            value = draftMessage,
+                            onValueChange = { next -> if (next.length <= 1000) draftMessage = next },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text(if (englishUi) "Write a message" else "اكتب رسالة") },
+                            placeholder = { Text(if (englishUi) "Message the paired device…" else "اكتب رسالة للجهاز المقترن…") },
+                            minLines = 2,
+                            maxLines = 4,
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        Text(
+                            "${draftMessage.toByteArray(Charsets.UTF_8).size} / $MAX_CHAT_MESSAGE_BYTES bytes",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 10.sp,
+                            modifier = Modifier.align(Alignment.End)
+                        )
+                    }
                     if (sendTransport == "direct") {
                         CardBlock {
                             Text(if (englishUi) "Wi-Fi Direct" else "اتصال Wi-Fi Direct", color = Forest, fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -1187,13 +1337,18 @@ class MainActivity : ComponentActivity() {
                             ) { Text("إزالة الملفات المحددة وتحرير المساحة") }
                         }
                         OutlinedButton(onClick = {
-                            try {
-                                installedApps = packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
-                                    .filter { it.packageName != packageName && (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 && File(it.sourceDir).isFile }
-                                    .sortedBy { it.loadLabel(packageManager).toString().lowercase() }
-                                showAppsDialog = true
-                            } catch (e: Exception) { status = "Could not list installed apps: ${e.localizedMessage}" }
-                        }, modifier = Modifier.fillMaxWidth()) { Text("مشاركة تطبيق مثبت (APK)") }
+                            scope.launch {
+                                try {
+                                    installedApps = withContext(Dispatchers.IO) {
+                                        packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
+                                            .filter { it.packageName != packageName && (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 && File(it.sourceDir).isFile }
+                                            .sortedBy { it.loadLabel(packageManager).toString().lowercase() }
+                                    }
+                                    appSearch = ""
+                                    showAppsDialog = true
+                                } catch (e: Exception) { status = "Could not list installed apps: ${e.localizedMessage}" }
+                            }
+                        }, enabled = !isTransferring, modifier = Modifier.fillMaxWidth()) { Text("مشاركة تطبيق مثبت (APK)") }
 
                         OutlinedButton(onClick = { folderPicker.launch(null) }, modifier = Modifier.fillMaxWidth()) { Text("إضافة مجلد كامل") }
                         if (sendTransport == "local") {
@@ -1265,87 +1420,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         }
-                        Button(
-                            enabled = selectedFiles.isNotEmpty() && ip.isNotBlank() && scannedPairingToken != null &&
-                                (sendTransport == "local" || (wifiDirectConnection != null && !wifiDirectConnection!!.isGroupOwner && wifiDirectConnection!!.groupOwnerHost == ip)) && !isTransferring,
-                            onClick = {
-                            val files = selectedFiles
-                            val sendHost = if (sendTransport == "direct") wifiDirectConnection?.groupOwnerHost.orEmpty() else ip.trim()
-                            val sendPort = selectedWifiPort
-                            val sendToken = scannedPairingToken
-                            val useDirect = sendTransport == "direct"
-                            val directController = wifiDirectController
-                            if (files.isEmpty() || ip.isBlank()) status = "اختر الملفات وحدد جهاز الاستقبال أولاً"
-                            else scope.launch {
-                                isTransferring = true
-                                transferProgress = 0f
-                                transferSpeedText = ""
-                                transferCancellationRequested = false
-                                try {
-                                    withContext(Dispatchers.IO) {
-                                        val socket = Socket()
-                                        activeWifiSocket = socket
-                                        try {
-                                            socket.use {
-                                                if (useDirect) {
-                                                    (directController ?: throw IOException("Wi-Fi Direct is no longer connected"))
-                                                        .bindSocketToDirectNetwork(it)
-                                                }
-                                                if (transferCancellationRequested) throw IOException("Transfer cancelled")
-                                                it.connect(java.net.InetSocketAddress(sendHost, sendPort), 8000)
-                                                it.soTimeout = 65_000
-                                                val rawOutput = DataOutputStream(BufferedOutputStream(it.getOutputStream()))
-                                                val rawInput = DataInputStream(BufferedInputStream(it.getInputStream()))
-                                                val tokenBytes = try {
-                                                    java.util.Base64.getUrlDecoder().decode(sendToken
-                                                        ?: throw IOException("امسح رمز QR الآمن قبل الإرسال"))
-                                                } catch (e: Exception) {
-                                                    throw IOException("بيانات الاقتران غير صالحة؛ امسح الرمز مجدداً", e)
-                                                }
-                                                val session = try {
-                                                    AuthenticatedSessionCrypto.clientHandshake(rawInput, rawOutput, tokenBytes)
-                                                } finally {
-                                                    tokenBytes.fill(0)
-                                                }
-                                                try {
-                                                    val secureOutput = DataOutputStream(
-                                                        AuthenticatedFrameOutputStream(rawOutput, session.key, 0)
-                                                    )
-                                                    val secureInput = DataInputStream(
-                                                        AuthenticatedFrameInputStream(rawInput, session.key, 1)
-                                                    )
-                                                    files.forEachIndexed { index, file ->
-                                                        if (transferCancellationRequested) throw IOException("Transfer cancelled")
-                                                        runOnUiThread { status = "جارٍ إرسال الملف ${index + 1} من ${files.size}: ${file.name}" }
-                                                        writeFile(file, secureOutput, secureInput) { sent, total, speed ->
-                                                            runOnUiThread {
-                                                                transferProgress = (index.toFloat() + if (total > 0) sent.toFloat() / total else 1f) / files.size
-                                                                transferSpeedText = android.text.format.Formatter.formatFileSize(this@MainActivity, speed) + "/s"
-                                                            }
-                                                        }
-                                                        runOnUiThread { transferProgress = (index + 1f) / files.size }
-                                                        recordTransfer("إرسال", file.name, file.length())
-                                                    }
-                                                    secureOutput.flush()
-                                                } finally {
-                                                    session.key.fill(0)
-                                                }
-                                            }
-                                        } finally { activeWifiSocket = null }
-                                    }
-                                    transferProgress = 1f
-                                    status = "تم إرسال ${files.size} ملف بنجاح. امسح رمز QR الجديد لإرسال ملفات أخرى."
-                                    notifyForStatus(status)
-                                } catch (e: Exception) {
-                                    status = if (transferCancellationRequested) "تم إلغاء النقل" else "تعذّر الإرسال: ${e.localizedMessage ?: "انقطع الاتصال"}"
-                                } finally {
-                                    isTransferring = false
-                                    scannedPairingToken = null
-                                    transferSpeedText = ""
-                                    cancelActiveTransfer()
-                                }
-                            }
-                        }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) { Text(if (isTransferring) "جارٍ الإرسال..." else "إرسال عبر Wi-Fi") }
+                        Text(if (englishUi) "Use the fixed Send button below to share this selection." else "استخدم زر الإرسال الثابت أسفل الشاشة لإرسال المحتوى المحدد.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                         OutlinedButton(onClick = {
                             if (!hasBluetoothConnect()) permissions.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT))
                             else {
@@ -1558,6 +1633,58 @@ class MainActivity : ComponentActivity() {
                     }
                     Text("SENDRO · مشاركة بسيطة، لا شيء أكثر.", modifier = Modifier.align(Alignment.CenterHorizontally), color = Color(0xFF87928C), fontSize = 11.sp)
                 }
+                if (activeTab == "send") {
+                    val fileBytes = selectedFiles.sumOf { it.length().coerceAtLeast(0L) }
+                    val hasContent = selectedFiles.isNotEmpty() || draftMessage.isNotBlank()
+                    val directReady = sendTransport != "direct" ||
+                        (wifiDirectConnection != null && !wifiDirectConnection!!.isGroupOwner && wifiDirectConnection!!.groupOwnerHost == ip)
+                    val canSendNow = hasContent && ip.isNotBlank() && scannedPairingToken != null && directReady
+                    Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 5.dp) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        when {
+                                            selectedFiles.isEmpty() && draftMessage.isNotBlank() -> if (englishUi) "Message ready" else "الرسالة جاهزة"
+                                            selectedFiles.isEmpty() -> if (englishUi) "Choose content to enable Send" else "اختر محتوى لتفعيل الإرسال"
+                                            draftMessage.isBlank() && englishUi -> "${selectedFiles.size} file(s) ready"
+                                            draftMessage.isBlank() -> "${selectedFiles.size} ملف/ملفات جاهزة"
+                                            englishUi -> "${selectedFiles.size} file(s) + message ready"
+                                            else -> "${selectedFiles.size} ملف/ملفات + رسالة جاهزة"
+                                        },
+                                        color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        if (selectedFiles.isEmpty()) {
+                                            if (draftMessage.isBlank()) (if (englishUi) "Choose content to enable Send" else "اختر محتوى لتفعيل الإرسال")
+                                            else (if (englishUi) "Message only · ${draftMessage.toByteArray(Charsets.UTF_8).size} bytes" else "رسالة فقط · ${draftMessage.toByteArray(Charsets.UTF_8).size} بايت")
+                                        } else (if (englishUi) "Files total · " else "حجم الملفات · ") + android.text.format.Formatter.formatFileSize(this@MainActivity, fileBytes),
+                                        color = Green, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                if (transferSpeedText.isNotBlank()) Text(transferSpeedText, color = Green, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                            if (isTransferring) LinearProgressIndicator(progress = { transferProgress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                            Button(
+                                onClick = { if (isTransferring) { cancelActiveTransfer(); status = "Cancelling transfer…" } else sendWifiSelection() },
+                                enabled = isTransferring || canSendNow,
+                                modifier = Modifier.fillMaxWidth().height(54.dp),
+                                shape = RoundedCornerShape(15.dp)
+                            ) {
+                                Text(
+                                    when {
+                                        isTransferring -> if (englishUi) "Cancel transfer" else "إلغاء النقل"
+                                        selectedFiles.isEmpty() && draftMessage.isNotBlank() -> if (englishUi) "Send message" else "إرسال الرسالة"
+                                        englishUi -> "Send ${selectedFiles.size} file(s)${if (draftMessage.isNotBlank()) " + message" else ""}"
+                                        else -> "إرسال ${selectedFiles.size} ملف/ملفات${if (draftMessage.isNotBlank()) " + رسالة" else ""}"
+                                    },
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
                 SendroBottomNavigation(
                     selected = when (activeTab) {
                         "downloads", "music", "video" -> "downloads"
@@ -1589,20 +1716,22 @@ class MainActivity : ComponentActivity() {
                 incomingRequest?.let { request ->
                     AlertDialog(
                         onDismissRequest = { request.respond(false) },
-                        title = { Text("استقبال ملف؟") },
+                        title = { Text(if (request.isMessage) "استقبال رسالة؟" else "استقبال ملف؟") },
                         text = {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("يريد جهاز آخر إرسال الملف التالي:")
-                                Text(request.name, fontWeight = FontWeight.Bold, color = Forest)
+                                Text(if (request.isMessage) "يريد جهاز آخر إرسال رسالة نصية:" else "يريد جهاز آخر إرسال الملف التالي:")
+                                Text(if (request.isMessage) "رسالة SENDRO جديدة" else request.name, fontWeight = FontWeight.Bold, color = Forest)
                                 Text("الحجم: " + android.text.format.Formatter.formatFileSize(this@MainActivity, request.size))
-                                Text("لن يُحفظ الملف إلا بعد موافقتك.")
+                                Text(if (request.isMessage) "ستظهر الرسالة في سجل المحادثة بعد موافقتك." else "لن يُحفظ الملف إلا بعد موافقتك.")
                             }
                         },
                         confirmButton = {
-                            TextButton(onClick = { request.respond(true) }) { Text("قبول الاستقبال") }
+                            Button(onClick = { request.respond(true) }, modifier = Modifier.height(48.dp)) {
+                                Text(if (request.isMessage) "قبول الرسالة" else "قبول الملف")
+                            }
                         },
                         dismissButton = {
-                            TextButton(onClick = { request.respond(false) }) { Text("رفض") }
+                            TextButton(onClick = { request.respond(false) }) { Text("رفض وإغلاق", color = Color(0xFFB04438)) }
                         }
                     )
                 }
@@ -1612,21 +1741,61 @@ class MainActivity : ComponentActivity() {
                         title = { Text("اختر تطبيقاً لمشاركته") },
                         text = {
                             if (installedApps.isEmpty()) Text("لم يتم العثور على تطبيقات قابلة للمشاركة.")
-                            else LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                                items(installedApps, key = { it.packageName }) { app ->
-                                    TextButton(onClick = {
-                                        showAppsDialog = false
-                                        scope.launch {
+                            else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("ابحث واختر تطبيقاً. التطبيقات ذات split APK تُجهّز كملف ZIP.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                                OutlinedTextField(
+                                    value = appSearch,
+                                    onValueChange = { appSearch = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("بحث باسم التطبيق أو الحزمة") },
+                                    singleLine = true
+                                )
+                                val filteredApps = installedApps.filter { app ->
+                                    val query = appSearch.trim().lowercase()
+                                    query.isBlank() || app.loadLabel(packageManager).toString().lowercase().contains(query) || app.packageName.lowercase().contains(query)
+                                }
+                                if (filteredApps.isEmpty()) Text("لا توجد نتائج لهذا البحث.", color = Color.Gray, fontSize = 12.sp)
+                                else LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                                    items(filteredApps, key = { it.packageName }) { app ->
+                                        val label = app.loadLabel(packageManager).toString()
+                                        val versionName = remember(app.packageName) {
                                             try {
-                                                val apk = withContext(Dispatchers.IO) { exportInstalledApp(app) }
-                                                selectedFiles = selectedFiles + apk
-                                                status = "تم تجهيز التطبيق: " + app.loadLabel(packageManager)
-                                            } catch (e: Exception) {
-                                                status = "تعذّر تصدير التطبيق: ${e.localizedMessage}"
+                                                if (Build.VERSION.SDK_INT >= 33) {
+                                                    packageManager.getPackageInfo(app.packageName, PackageManager.PackageInfoFlags.of(0L)).versionName
+                                                } else {
+                                                    @Suppress("DEPRECATION")
+                                                    packageManager.getPackageInfo(app.packageName, 0).versionName
+                                                }
+                                            } catch (_: Exception) { null }
+                                        }
+                                        val apkSize = remember(app.packageName) {
+                                            val baseSize = File(app.sourceDir).length().coerceAtLeast(0L)
+                                            baseSize + app.splitSourceDirs.orEmpty().sumOf { File(it).length().coerceAtLeast(0L) }
+                                        }
+                                        val splitCount = app.splitSourceDirs.orEmpty().size
+                                        TextButton(onClick = {
+                                            showAppsDialog = false
+                                            scope.launch {
+                                                try {
+                                                    val apk = withContext(Dispatchers.IO) { exportInstalledApp(app) }
+                                                    selectedFiles = selectedFiles + apk
+                                                    status = "تم تجهيز التطبيق: $label"
+                                                } catch (e: Exception) {
+                                                    status = "تعذّر تصدير التطبيق: ${e.localizedMessage}"
+                                                }
+                                            }
+                                        }, modifier = Modifier.fillMaxWidth()) {
+                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                                                    Text(label.take(1).uppercase(), color = Forest, fontWeight = FontWeight.Bold)
+                                                }
+                                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Text(label, color = Ink, fontWeight = FontWeight.Bold)
+                                                    Text(app.packageName, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                                                    Text("${versionName ?: "version unknown"} · ${android.text.format.Formatter.formatFileSize(this@MainActivity, apkSize)}${if (splitCount > 0) " · $splitCount split APKs → ZIP" else " · APK"}", color = Green, fontSize = 10.sp)
+                                                }
                                             }
                                         }
-                                    }, modifier = Modifier.fillMaxWidth()) {
-                                        Text(app.loadLabel(packageManager).toString(), color = Ink)
                                     }
                                 }
                             }
@@ -1769,12 +1938,15 @@ class MainActivity : ComponentActivity() {
                 IntentFilter().apply {
                     addAction(ReceiverForegroundService.ACTION_STATUS_UPDATE)
                     addAction(ReceiverForegroundService.ACTION_INCOMING_REQUEST)
+                    addAction(ReceiverForegroundService.ACTION_INCOMING_REQUEST_FINISHED)
+                    addAction(ReceiverForegroundService.ACTION_CHAT_MESSAGE)
                     addAction(ReceiverForegroundService.ACTION_PAIRING_TOKEN_UPDATE)
                 },
                 ContextCompat.RECEIVER_NOT_EXPORTED
             )
             receiverStatusRegistered = true
         }
+        chatRevision++
         // Refresh the UI from the service after registering for status updates.
         startService(Intent(this, ReceiverForegroundService::class.java)
             .setAction(ReceiverForegroundService.ACTION_QUERY_STATUS))

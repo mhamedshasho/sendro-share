@@ -31,6 +31,12 @@ This checklist is for two or more physical Android devices. An emulator-only pas
 - [ ] Receiver sees the incoming file name and size before accepting.
 - [ ] Rejecting an incoming file leaves no received file behind.
 - [ ] Accepting a small file produces byte-identical content on the receiver.
+- [ ] Send screen keeps the primary Send/Cancel action visible above bottom navigation while the file list scrolls.
+- [ ] Each selected-file row shows its size and the pinned summary shows the aggregate file size and count.
+- [ ] Compose a Unicode text message and send it alone and together with files through a freshly scanned secure QR session.
+- [ ] The receiving app asks for explicit approval for a message; accepting displays it in chat history, while rejecting leaves no message entry.
+- [ ] A message is bounded to 4 KiB UTF-8, integrity-checked, and invalid/truncated content is not displayed.
+- [ ] Older SENDRO builds can receive a new-build message as an ordinary `.txt` transfer; updated receivers display it as chat.
 - [ ] Multi-file selection sends every selected file and preserves names.
 - [ ] Empty files and large files are handled without reporting false success.
 - [ ] Invalid names, malformed lengths, truncated streams, and insufficient storage are rejected safely.
@@ -44,6 +50,8 @@ This checklist is for two or more physical Android devices. An emulator-only pas
 - [ ] Received files appear under Downloads/SENDRO.
 - [ ] Received files open with the expected Android application.
 - [ ] Split APK exports are clearly identified as a ZIP bundle and are never installed automatically.
+- [ ] Installed-app search matches app labels and package names and shows version, package ID, and APK bundle size before selection.
+- [ ] Exporting a split-install app prepares all base/split APK parts into one ZIP; export failures are surfaced without adding a broken selection.
 - [ ] Low-storage conditions show a useful error without corrupting existing files.
 
 ## Discovery, QR, and connectivity
@@ -63,6 +71,8 @@ This checklist is for two or more physical Android devices. An emulator-only pas
 - [ ] Android 13+ notification permission prompt is contextual and optional where possible.
 - [ ] Incoming transfer notification actions accept and reject the correct request.
 - [ ] Notification actions cannot approve a stale or already completed request.
+- [ ] The in-app accept and reject actions match the notification actions; timeout, activity dismissal, and service stop clear the matching prompt.
+- [ ] Bluetooth remains file-only for chat-record-shaped filenames; message display is limited to the authenticated Wi-Fi receive path.
 - [ ] Screen rotation and activity recreation do not lose receiver service state.
 - [ ] App background/foreground transitions do not create duplicate listeners.
 - [ ] Android foreground-service timeout is handled and communicated clearly.
