@@ -1,8 +1,8 @@
 # SENDRO paired rooms: implementation progress
 
-**Status:** Work in progress on `manus/sendro-message-ui-fixes`. The paired-room implementation has not yet been built or tested on physical devices. It has not been merged to `main` or published.
+**Status:** Implemented and CI-verified on `manus/sendro-message-ui-fixes` at commit `4f68ae687c2e7ee59c4f5705d68b861e50e33aaa`. The paired-room changes are not merged to `main` and are not published as a release. Physical two-device testing remains outstanding.
 
-## Implemented in the working tree
+## Implemented
 
 - Added `PairedRoomRepository.kt` for encrypted, app-private room persistence using AES-GCM and an Android Keystore key. It validates saved data and uses `AtomicFile` for writes. At the 100-room cap, new pairing now fails with a clear error instead of silently removing an older room.
 - Extended `AuthenticatedSessionCrypto.kt` to authenticate either a one-use QR token or a saved room credential. It identifies which credential authenticated and derives a separate, long-lived room credential from the transient session key.
@@ -19,19 +19,22 @@ Room credentials are encrypted at rest and are not included in QR codes. Initial
 
 For Wi-Fi Direct, sending from a saved room requires an active group containing the saved peer identity. If Android does not expose that identity or the group is no longer formed, the Direct Send path remains disabled. Physical testing must confirm the peer-address lookup and reconnection behavior on supported devices.
 
-## Verification and release state
+## Verification and build artifact
 
-`git diff --check` passed before the latest edits; it must be rerun. The sandbox has no Gradle wrapper, system Gradle executable, or configured Android SDK, so a local Android build was not available. The non-publishing Android CI workflow is the planned verification path. The APK workflow that can publish a GitHub release has not been used.
+- GitHub Actions workflow `Android CI`, run [51829816797](https://github.com/mhamedshasho/sendro-share/actions/runs/51829816797), completed successfully on commit `4f68ae687c2e7ee59c4f5705d68b861e50e33aaa`.
+- The workflow's `testDebugUnitTest`, `lintDebug`, and `assembleDebug` command succeeded, and both the debug APK and lint report uploaded successfully.
+- The debug APK is available at `paired-room-ci-artifacts/app-debug.apk` in the workspace. SHA-256: `05e34ab3e6fc2f75714a7e1d53737541ce6d310965e874633db3232d7f0d91e0`.
+- `git diff --cached --check` passed before the implementation commit. Local Android build was not available because the sandbox checkout has no Gradle wrapper, system Gradle executable, or configured Android SDK; CI supplied the build verification.
+- The APK workflow that can publish a GitHub release has not been used. No paired-room changes have been merged or published.
 
-The preceding Wi-Fi Direct route fix is committed at `1149b92` and was reported working by the user. No paired-room changes have been merged or published.
+The preceding Wi-Fi Direct route fix is committed at `1149b92` and was reported working by the user.
 
 ## Remaining work
 
-1. Re-run `git diff --check`, Android unit tests, lint, and debug APK assembly in non-publishing CI. Fix all reported issues before considering the implementation testable.
-2. Test two physical Android devices through first-time QR pairing, repeat file sends without rescanning, chat in both directions, file transfers in both directions, and accept/reject for every incoming item.
-3. Verify room persistence and listener availability after both apps restart. Confirm that Wi-Fi Direct groups reconnect to the intended saved peer and that the same-network fallback still works.
-4. Confirm that forgetting a room blocks future inbound authentication on that device and that room-specific chat history appears in the intended conversation.
-5. Keep all work on the feature branch. Do not merge to `main` or publish without specific authorization.
+1. Test two physical Android devices through first-time QR pairing, repeat file sends without rescanning, chat in both directions, file transfers in both directions, and accept/reject for every incoming item.
+2. Verify room persistence and listener availability after both apps restart. Confirm that Wi-Fi Direct groups reconnect to the intended saved peer and that the same-network fallback still works.
+3. Confirm that forgetting a room blocks future inbound authentication on that device and that room-specific chat history appears in the intended conversation.
+4. Keep all work on the feature branch. Do not merge to `main` or publish without specific authorization.
 
 ## Files changed or added
 
@@ -42,3 +45,4 @@ The preceding Wi-Fi Direct route fix is committed at `1149b92` and was reported 
 - `sendro/app/src/main/java/com/sendro/share/WifiDirectController.kt` — current P2P peer identity reporting.
 - `sendro/app/src/main/java/com/sendro/share/ChatMessages.kt` — room-specific chat-history paths.
 - `sendro/app/src/test/java/com/sendro/share/AuthenticatedSessionCryptoTest.kt` — multi-credential and key-derivation test.
+- `PAIRED_ROOMS_IMPLEMENTATION_PROGRESS.md` — this implementation and verification record.
