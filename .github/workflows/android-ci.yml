@@ -38,7 +38,7 @@ jobs:
         run: gradle -p sendro --no-daemon testDebugUnitTest lintDebug assembleDebug
 
       - name: Upload debug APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: SENDRO-debug-${{ github.sha }}
           path: sendro/app/build/outputs/apk/debug/app-debug.apk
@@ -47,7 +47,7 @@ jobs:
 
       - name: Upload lint report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: SENDRO-lint-report-${{ github.sha }}
           path: sendro/app/build/reports/lint-results-debug.html
