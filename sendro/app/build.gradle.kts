@@ -17,30 +17,31 @@ android {
         versionName = providers.gradleProperty("sendroVersionName").orNull ?: "0.1.0-dev"
     }
 
+    val releaseStoreFilePath = providers.gradleProperty("SENDRO_KEYSTORE_FILE").orNull
+    val releaseStorePassword = providers.gradleProperty("SENDRO_KEYSTORE_PASSWORD").orNull
+    val releaseKeyAlias = providers.gradleProperty("SENDRO_KEY_ALIAS").orNull
+    val releaseKeyPassword = providers.gradleProperty("SENDRO_KEY_PASSWORD").orNull
+    val hasReleaseSigning = !releaseStoreFilePath.isNullOrBlank() &&
+        !releaseStorePassword.isNullOrBlank() &&
+        !releaseKeyAlias.isNullOrBlank() &&
+        !releaseKeyPassword.isNullOrBlank()
+
     signingConfigs {
         create("release") {
-            val storeFilePath = providers.gradleProperty("SENDRO_KEYSTORE_FILE").orNull
-            val storePasswordValue = providers.gradleProperty("SENDRO_KEYSTORE_PASSWORD").orNull
-            val keyAliasValue = providers.gradleProperty("SENDRO_KEY_ALIAS").orNull
-            val keyPasswordValue = providers.gradleProperty("SENDRO_KEY_PASSWORD").orNull
-            if (!storeFilePath.isNullOrBlank() &&
-                !storePasswordValue.isNullOrBlank() &&
-                !keyAliasValue.isNullOrBlank() &&
-                !keyPasswordValue.isNullOrBlank()
-            ) {
-                storeFile = file(storeFilePath)
-                storePassword = storePasswordValue
-                keyAlias = keyAliasValue
-                keyPassword = keyPasswordValue
+            if (hasReleaseSigning) {
+                storeFile = file(releaseStoreFilePath!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
             }
         }
     }
 
     buildTypes {
         release {
-            // A production release must be signed with the owner's persistent upload key.
-            // CI preview builds use debug; the publishing workflow refuses to publish those.
-            signingConfig = signingConfigs.getByName("release")
+            // With a keystore, produce a signed production build. Without one, produce
+            // unsigned APK/AAB artifacts for the owner to sign before publishing.
+            if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
         }
     }
